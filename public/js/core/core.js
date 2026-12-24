@@ -73,6 +73,18 @@ function addRecent(id) {
   save("recent");
 }
 
+/* Products that match every word of a search, best match first (the search box and the results page both use it).
+   A word in the name counts most, then the keywords, then the department. cat: only this department ("" = all). */
+function findProducts(q, cat) {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  return P.filter(p => !cat || p.cat === cat).map(p => {
+    const name = p.title.toLowerCase(), kw = p.kw.toLowerCase(), dept = catName(p.cat).toLowerCase();
+    let s = 0;
+    for (const w of words) { if (name.includes(w)) s += 3; else if (kw.includes(w)) s += 2; else if (dept.includes(w)) s += 1; else return null; }
+    return { p, s };
+  }).filter(Boolean).sort((a, b) => b.s - a.s || b.p.n - a.p.n).map(x => x.p);
+}
+
 /* ---------- small building blocks ---------- */
 const STAR_ROW = `<svg viewBox="0 0 108 20" aria-hidden="true">${[0, 22, 44, 66, 88].map(x => `<use href="#i-star" x="${x}" width="20" height="20"/>`).join("")}</svg>`;
 const stars = r => `<span class="stars" role="img" aria-label="${t("{n} out of 5 stars", { n: num(r) })}"><span class="base">${STAR_ROW}</span><span class="fill" style="width:${(r / 5 * 100).toFixed(1)}%">${STAR_ROW}</span></span>`;

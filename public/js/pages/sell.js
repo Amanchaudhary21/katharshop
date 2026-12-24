@@ -119,7 +119,7 @@ async function checkShopServer() {
     say = h.ownerReady === false ? (bad = true, t("The shop server has no owner password yet. Set OWNER_PASSWORD (see README.md).")) : t("The shop server is working. Items online: {n}.", { n: num(h.products) });
   } catch (e) {
     bad = true;
-    say = e.status ? t("The shop server could not do that (error {n}).", { n: e.status }) : t("Can't reach the shop server. Check the internet, then try again.");
+    say = serverError(e);
   }
   const live = $("#saveLive"), note = $("#saveNote");
   if (!live || !note) return; // the owner already left this page
@@ -206,20 +206,19 @@ async function saveToServer(val, about) {
 }
 
 /* With the shop server, products are deleted from its database, so every shopper stops seeing them */
-const viaServer = () => !!API_URL;
 ACT.unsell = async el => {
   const id = Number(el.dataset.id), p = PM.get(id);
   if (!p || !IS_OWNER) return;
-  if (viaServer() && !ownerToken()) { go("/sell"); toast(t("Connect to the shop server first (owner password below), then delete the item again.")); return; }
-  if (!confirm(t(viaServer() ? "Delete {name} from the shop for every shopper?" : "Delete {name} from the shop?", { name: `"${p.title}"` }) + "\n\n" + t("It will also be removed from carts and wish lists."))) return;
-  if (viaServer()) {
+  if (API_URL && !ownerToken()) { go("/sell"); toast(t("Connect to the shop server first (owner password below), then delete the item again.")); return; }
+  if (!confirm(t(API_URL ? "Delete {name} from the shop for every shopper?" : "Delete {name} from the shop?", { name: `"${p.title}"` }) + "\n\n" + t("It will also be removed from carts and wish lists."))) return;
+  if (API_URL) {
     try { await api(`/products/${id}`, { method: "DELETE" }); }
     catch (e) { if (e.status !== 404) { toast(serverError(e)); if (e.status === 401) rerender(); return; } /* 404: already gone */ }
   }
   unlist(id);
   if (API_URL) saveSrvAdded(); else saveMine();
   if (route.name === "product") go("/sell"); else rerender();
-  toast(t(viaServer() ? "{name} was deleted for everyone" : "{name} was deleted", { name: `"${p.title}"` }));
+  toast(t(API_URL ? "{name} was deleted for everyone" : "{name} was deleted", { name: `"${p.title}"` }));
 };
 
 /* ---------- Connect to the shop server (owner only) ---------- */

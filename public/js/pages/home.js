@@ -103,21 +103,13 @@ let LF = fresh(""), LB = [];
 function baseList(r) {
   if (r.mode === "deals") return P.filter(p => p.was).sort((a, b) => disc(b) - disc(a));
   if (r.mode === "cat") return P.filter(p => p.cat === r.cat);
-  const toks = r.q.toLowerCase().split(/\s+/).filter(Boolean);
-  let out = P.map(p => {
-    const t = p.title.toLowerCase(), k = p.kw.toLowerCase(), c = catName(p.cat).toLowerCase();
-    let s = 0;
-    for (const w of toks) { if (t.includes(w)) s += 3; else if (k.includes(w)) s += 2; else if (c.includes(w)) s += 1; else return null; }
-    return { p, s };
-  }).filter(Boolean);
-  if (r.cat) out = out.filter(x => x.p.cat === r.cat);
-  return out.sort((a, b) => b.s - a.s || b.p.n - a.p.n).map(x => x.p);
+  return findProducts(r.q, r.cat);
 }
 function applyFilters(list) {
   let bMin = 0, bMax = Infinity;
   if (LF.band) { const [a, b] = LF.band.split("-"); bMin = Number(a) || 0; bMax = b ? Number(b) : Infinity; }
   const iMin = LF.min !== "" ? Number(LF.min) || 0 : 0, iMax = LF.max !== "" ? (Number(LF.max) || 0) : Infinity;
-  let out = list.filter(p => p.price >= bMin && p.price < bMax && p.price >= iMin && p.price <= iMax &&
+  const out = list.filter(p => p.price >= bMin && p.price < bMax && p.price >= iMin && p.price <= iMax &&
     (!LF.cat || p.cat === LF.cat));
   const cmp = { "price-asc": (a, b) => a.price - b.price, "price-desc": (a, b) => b.price - a.price, rating: (a, b) => b.rating - a.rating || b.n - a.n, new: (a, b) => a.age - b.age, off: (a, b) => disc(b) - disc(a) }[LF.sort];
   return cmp ? out.sort(cmp) : out;

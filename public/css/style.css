@@ -462,7 +462,7 @@ textarea { min-height: 90px; resize: vertical; }
 html.si-open { overflow: hidden; padding-right: var(--sbw, 0); }
 .si {
   --vh: 1vh;
-  --g-awning-2: #FFF1DD; --g-logo-gap: var(--surface);
+  --g-logo-gap: var(--surface);
   --si-sky-1: #052B30; --si-sky-2: #0A5A61; --si-sky-3: #1D8087; /* the sky behind the bazaar, top to bottom */
   --si-dim: 0;                                                  /* how much the picture is darkened (dark theme) */
   --si-pattern-ink: var(--brand);

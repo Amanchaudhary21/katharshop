@@ -9,7 +9,6 @@ const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const hl = (text, toks) => (toks.length
   ? text.split(new RegExp("(" + toks.map(reEsc).join("|") + ")", "i")).map((part, i) => (i % 2 ? `<mark>${esc(part)}</mark>` : esc(part))).join("")
   : esc(text));
-const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /* page text from index.html in the chosen language, and the language menu in the header */
 translateStatic();
@@ -44,12 +43,7 @@ function setActive(i) {
 function openSuggest() {
   const q = input.value.trim(), toks = q.toLowerCase().split(/\s+/).filter(Boolean), cat = $("#searchCat").value;
   if (!toks.length) { closeSuggest(); return; }
-  const prods = P.filter(p => !cat || p.cat === cat).map(p => {
-    const t = p.title.toLowerCase(), k = p.kw.toLowerCase(), c = catName(p.cat).toLowerCase();
-    let s = 0;
-    for (const w of toks) { if (t.includes(w)) s += 3; else if (k.includes(w)) s += 2; else if (c.includes(w)) s += 1; else return null; }
-    return { p, s };
-  }).filter(Boolean).sort((a, b) => b.s - a.s || b.p.n - a.p.n).slice(0, 6).map(x => x.p);
+  const prods = findProducts(q, cat).slice(0, 6);
   const cats = cat ? [] : CATS.filter(c => toks.every(w => c.name.toLowerCase().includes(w))).slice(0, 2);
   const icon = `<span class="thumb" aria-hidden="true" style="display:grid;place-items:center;background:var(--surface-2)"><svg style="width:20px;height:20px;fill:none"><use href="#i-search"/></svg></span>`;
   sug.items = [

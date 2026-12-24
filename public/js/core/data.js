@@ -84,7 +84,7 @@ if (LANG !== "en") CATS.forEach(c => { c.name = t(c.name); c.blurb = t(c.blurb);
 const PM = new Map(P.map(p => [p.id, p]));
 /* Home page banners. A banner shows only when its department has products, with the newest one's photo. */
 const HERO = [
-  { id: "audio", h: t("Sound that goes where you go"), t: t("Headphones and speakers, with deals on the most loved models."), cta: t("Shop audio"), to: "#/c/electronics", cat: "electronics", bg: "var(--brand-2)", ink: "var(--on-brand)" },
-  { id: "pantry", h: t("Fill the pantry, skip the delivery fee"), t: t("Free delivery on every order. Stock up on coffee, tea, oil and rice."), cta: t("Shop grocery"), to: "#/c/grocery", cat: "grocery", bg: "var(--tag)", ink: "var(--on-tag)" },
-  { id: "move", h: t("Move more this season"), t: t("Mats, weights, balls and bottles to get you started."), cta: t("Shop sports"), to: "#/c/sports", cat: "sports", bg: "var(--accent)", ink: "var(--on-accent)" }
+  { h: t("Sound that goes where you go"), t: t("Headphones and speakers, with deals on the most loved models."), cta: t("Shop audio"), to: "#/c/electronics", cat: "electronics", bg: "var(--brand-2)", ink: "var(--on-brand)" },
+  { h: t("Fill the pantry, skip the delivery fee"), t: t("Free delivery on every order. Stock up on coffee, tea, oil and rice."), cta: t("Shop grocery"), to: "#/c/grocery", cat: "grocery", bg: "var(--tag)", ink: "var(--on-tag)" },
+  { h: t("Move more this season"), t: t("Mats, weights, balls and bottles to get you started."), cta: t("Shop sports"), to: "#/c/sports", cat: "sports", bg: "var(--accent)", ink: "var(--on-accent)" }
 ];
