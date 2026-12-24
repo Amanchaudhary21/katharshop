@@ -1,0 +1,3 @@
+# For trying the server on your own computer: copy this file to .dev.vars, then run  npm run dev
+# (.dev.vars is not uploaded to GitHub). The real owner password is set with:  npx wrangler secret put OWNER_PASSWORD
+OWNER_PASSWORD=choose-a-password

@@ -1,0 +1,27 @@
+// Settings for the online shop server (Cloudflare Workers + the free D1 database).
+// You don't need to change anything here. Run:  npm run deploy   (or double-click deploy-cloud.bat)
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "katharshop-api",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": true,
+
+  // Copies the department list from public/js/core/data.js into src/departments.js first
+  "build": { "command": "node scripts/departments.mjs" },
+
+  // The free online database. There is no database_id on purpose: the first "npm run deploy" makes the
+  // database by itself and remembers it.
+  "d1_databases": [
+    { "binding": "DB", "database_name": "katharshop" }
+  ],
+
+  "vars": {
+    // Only this Gmail may add and delete products (more: "a@gmail.com,b@gmail.com")
+    "OWNER_EMAILS": "amanecdy@gmail.com",
+    // The web address of the store that may call this server (GitHub Pages)
+    "CORS_ORIGINS": "https://amanchaudhary21.github.io"
+  },
+
+  "observability": { "enabled": true }
+}

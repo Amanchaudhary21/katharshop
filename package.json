@@ -1,0 +1,12 @@
+{
+  "name": "katharshop",
+  "version": "1.0.0",
+  "description": "Katharshop - a practice online store in HTML, CSS and JavaScript, with an online shop server (Cloudflare Worker + D1 database) in cloud/ and a Java (Spring Boot) + MySQL server in backend/",
+  "private": true,
+  "scripts": {
+    "test": "node --test test/*.test.js cloud/test/*.test.js"
+  },
+  "engines": {
+    "node": ">=20.12"
+  }
+}

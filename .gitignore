@@ -1,0 +1,15 @@
+node_modules/
+# the Java server's build output (made by mvnw)
+backend/target/
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
+# secrets: MySQL and owner passwords
+.env
+# the online server (cloud/): wrangler's libraries, its local test database, and the local password file
+cloud/node_modules/
+cloud/.wrangler/
+cloud/.dev.vars
