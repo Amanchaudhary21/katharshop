@@ -146,10 +146,10 @@ if (justReloaded && "scrollRestoration" in history) history.scrollRestoration = 
 
 
 /* The header: only the owner gets the "Sell an item" button. A signed-in shopper gets the account menu, and checkout starts
-   with their name and email. A guest gets a "Sign in" button (Google). */
+   with their name. A guest gets a "Sign in" button (Google). */
 if (!IS_OWNER) $('.icon-btn[href="#/sell"]').remove();
 if (USER) {
-  CO.first = USER.first || ""; CO.last = USER.last || ""; CO.email = USER.email || "";
+  CO.name = fullName(USER);
   mountAccountMenu();
 } else mountSignInButton();
 /* signed in or out in another tab: this tab opens again as the same shopper, so the two never disagree */
@@ -159,27 +159,8 @@ addEventListener("storage", e => {
   if ((s ? s.id : "") !== (USER ? USER.id : "")) location.reload();
 });
 
-/* Products the owner adds or deletes on the shop server show up here too: checked on load,
-   when the tab is shown again, and every 30 seconds while the store is on screen. */
-async function syncShop() {
-  let s;
-  try { s = await api("/products/state"); } catch (e) { return; /* server off: keep the last list */ }
-  const added = (s.added || []).filter(Number.isFinite);
-  let changed = false;
-  /* deleted products go, new ones are fetched with their photos */
-  P.filter(p => !added.includes(p.id)).forEach(p => { unlist(p.id); changed = true; });
-  if (added.some(id => !PM.has(id))) {
-    try {
-      (await api("/products/added")).forEach(j => {
-        if (PM.has(j.id) || !added.includes(j.id)) return;
-        const p = fromServer(j); P.push(p); PM.set(p.id, p); changed = true;
-      });
-    } catch (e) { /* try again next time */ }
-  }
-  if (!changed) return;
-  saveSrvAdded();
-  if (route.name !== "sell") rerender(); // don't wipe a half-filled Sell form
-}
+/* The footer's WhatsApp link, once the owner's number is in data.js */
+if (SHOP_WHATSAPP) $("#footHelp").insertAdjacentHTML("afterbegin", `<li>${waButton(waLink(SHOP_WHATSAPP, t("Hello {shop}!", { shop: BRAND })), t("Ask us on WhatsApp"))}</li>`);
 
 /* go: the store opens for everyone, signed in or not */
 const justSignedIn = (() => { try { const v = sessionStorage.getItem("bz:welcome"); sessionStorage.removeItem("bz:welcome"); return !!v; } catch (e) { return false; } })();
@@ -195,8 +176,10 @@ if (justReloaded) {
   }, 0), { once: true });
 }
 if (justSignedIn && USER) toast(t("Welcome, {name}! You are signed in.", { name: USER.first || USER.email }));
+/* the newest products and stock: now, when the tab is shown again, and once a minute while the store is on screen
+   (not more often: the free server answers 100,000 questions a day) */
 if (API_URL) {
   syncShop();
-  setInterval(() => { if (!document.hidden) syncShop(); }, 30000); // only while the store is on screen (saves the free plans' daily limits)
+  setInterval(() => { if (!document.hidden) syncShop(); }, 60000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) syncShop(); });
 }

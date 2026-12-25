@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { deployedUrl, nodeTooOld, withShopServer, NEEDS_NODE } from "../scripts/setup.mjs";
+import { deployedUrl, nodeTooOld, withShopServer, withNextDataVersion, NEEDS_NODE } from "../scripts/setup.mjs";
 
 const DATA_JS = readFileSync(fileURLToPath(new URL("../../public/js/core/data.js", import.meta.url)), "utf8");
 
@@ -38,4 +38,10 @@ test("a missing SHOP_SERVER line or a made-up address is refused", () => {
   assert.throws(() => withShopServer("const X = 1;", "https://a.workers.dev"), /SHOP_SERVER/);
   for (const bad of ["", "katharshop-api.aman.workers.dev", "http://a.workers.dev", 'https://a.workers.dev";alert(1);"', "https://a b.workers.dev"])
     assert.throws(() => withShopServer(DATA_JS, bad), /not a web address/, bad);
+});
+
+test("the version of data.js in index.html goes up by one, and nothing else changes", () => {
+  const html = '<script src="js/i18n/ne.js?v=9"></script>\n<script src="js/core/data.js?v=9"></script>';
+  assert.equal(withNextDataVersion(html), html.replace("data.js?v=9", "data.js?v=10"));
+  assert.throws(() => withNextDataVersion("<html>"));
 });

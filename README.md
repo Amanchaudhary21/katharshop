@@ -1,8 +1,8 @@
 # Katharshop
 
 An online store made with plain HTML, CSS and JavaScript (no frameworks).
-Search, filters, cart, checkout, orders, a wish list, selling your own items
-with a photo, and sign-in with Google. In two languages: नेपाली (default) and English.
+Search, filters, cart, orders, a wish list and sign-in with Google. The owner adds products with a photo,
+the stock goes down by itself with every order, and payment is agreed with the customer by contact (WhatsApp or phone). In two languages: नेपाली (default) and English.
 
 ## Live site
 
@@ -51,7 +51,7 @@ so every push to `main` also updates the Store app (no new upload needed for nor
 <http://localhost:8080> by itself. Close the window to stop it. It needs [Node.js](https://nodejs.org) (the LTS version).
 
 Everything is HTML, CSS and JavaScript: the store the browser shows (`public/`), and the small online server that keeps
-the products for every shopper (`cloud/`, see [Put the shop online](#put-the-shop-online-free-cloudflare)).
+the products and orders (`cloud/`, see [Put the shop online](#put-the-shop-online-free-cloudflare)).
 
 ## Project structure
 
@@ -73,8 +73,8 @@ katharshop/
 │       │   ├── home.js      home page, product lists, search results, filters
 │       │   ├── product.js   single product page and reviews
 │       │   ├── cart.js      cart, order summary, wish list
-│       │   ├── checkout.js  checkout form, order confirmation, Orders page
-│       │   ├── sell.js      "Sell an item": add your own product with a photo
+│       │   ├── checkout.js  checkout form, order confirmation with the WhatsApp button, Orders page
+│       │   ├── sell.js      the owner's pages: "Sell an item" (add, change, delete) and "Customer orders"
 │       │   └── account.js   the header's Sign in button, the account menu (avatar) and "Your profile" page
 │       └── main.js          starts the store: menus, search box, theme button, clicks
 ├── .github/workflows/
@@ -82,15 +82,14 @@ katharshop/
 ├── cloud/                   the ONLINE shop server: a free Cloudflare Worker with a D1 database
 │   ├── src/
 │   │   ├── worker.js        Cloudflare starts here: sends /api calls to api.js, and shows a small "it works" page
-│   │   ├── api.js           the shop API at /api: owner sign-in, add and delete, photos
+│   │   ├── api.js           the shop API at /api: owner sign-in, products, photos, orders
 │   │   ├── d1-store.js      the D1 database (plain SQL): the tables and every query
 │   │   └── departments.js   the department list, copied from public/js/core/data.js (made by itself, don't edit)
 │   ├── scripts/
-│   │   ├── setup.mjs        what deploy-cloud.bat runs: Cloudflare login, deploy, owner password, writes SHOP_SERVER
+│   │   ├── setup.mjs        what deploy-cloud.bat runs: Cloudflare login, deploy, writes SHOP_SERVER, publishes the shop
 │   │   └── departments.mjs  copies the department ids into src/departments.js (runs before every deploy)
 │   ├── test/                the online server's tests (npm test)
-│   ├── wrangler.jsonc       Cloudflare's settings: name, database, owner email, which site may call it
-│   ├── .dev.vars.example    for trying the server on your computer (npm run dev)
+│   ├── wrangler.jsonc       Cloudflare's settings: name, database, owner email, Google sign-in, which site may call it
 │   └── package.json         wrangler (Cloudflare's tool) and the commands
 ├── test/
 │   └── store.test.js        the store's JavaScript: prices, cart, search, pages (no browser needed)
@@ -116,7 +115,7 @@ npm test
 
 `test/store.test.js` loads the store's own JavaScript in the order index.html gives into a pretend browser
 and checks prices in every currency, the cart and totals, search and filters, the pages, sign-in, the
-checkout form, free delivery and the payment methods. It also checks that every text is translated into Nepali.
+checkout form, sending an order, and the owner's pages. It also checks that every text is translated into Nepali.
 
 `cloud/test/` checks the online server: `api.test.js` runs every rule of the API twice, on a store kept in
 memory and on the real SQL (over SQLite, which D1 is too); `contract.test.js` reads the store's own files
@@ -161,41 +160,44 @@ Orders placed before the shop used rupees only keep the currency they were paid 
 The rupee rate is `CURRENCIES.ne` at the top of `public/js/core/data.js` (how much 1 US dollar is).
 Don't change it once the shop has products: every price would change with it.
 
-### Paying: the Nepali way
+### Ordering: no payment on the site
 
-Checkout has two pages. First: first name, last name, email and a Nepali mobile number
-(10 digits starting 96, 97 or 98, like 98XXXXXXXX; +977 in front is fine) and a look at the items.
-Then **Continue to payment** opens the payment page, where you pick a way to pay and press **Place order**.
-There is no address, postal code or card form.
-The eSewa and Khalti QR codes are not connected to the wallets yet (they point to a placeholder address),
-so no money moves until a real merchant account is set up.
+Checkout is one page: name, phone number (a mobile from Nepal or Japan), address, a note and the items.
+Nobody has to sign in, and nobody pays here. **Place order** sends the order to the shop server, which
 
-- **eSewa and Khalti**: a QR code opens. Scan it with the app and press **I have paid**.
-- **Cash on delivery**: pay the delivery person in cash. The confirmation page shows the amount.
+1. checks the price and the stock (what the browser says is not trusted),
+2. takes the items out of the stock, so two people can't buy the last one,
+3. saves the order for the owner, who then contacts the customer about payment and delivery.
 
-Every amount is in rupees. The owner and every shopper pay the same way.
-The list is the `PAY` table in `public/js/pages/checkout.js`.
+The confirmation page has a **Send the order on WhatsApp** button: WhatsApp opens with the whole order written.
+For that, put your number in `SHOP_WHATSAPP` in `public/js/core/data.js`: country code first, no `+` and no `0`
+in front, like `9779812345678` (Nepal) or `818012345678` (Japan). Everybody can see this number. Empty = no WhatsApp buttons.
+
+Without a shop server the order only goes to the owner as that WhatsApp message (and the stock does not change).
+With neither a server nor a number, checkout says the shop can't take orders right now.
+
+**The owner** sees every order under **Customer orders** (in the menu of the round button): WhatsApp the customer,
+**Mark as finished**, or **Cancel order**, which puts the items back into the stock.
 
 ### How many are left
 
 Every product card shows how many are left in stock ("12 left in stock"). From 5 down it turns orange:
-"Only 3 left in stock". The product page and the cart show the number too. The number is the stock the owner
-typed on the Sell page; orders don't lower it (they are saved only in the shopper's browser).
+"Only 3 left in stock". The product page and the cart show the number too. With the shop server it goes down by itself
+with every order, for every shopper within a minute.
 
 ## Signing in
 
 The store opens straight on the products, like any online shop. **Nobody has to sign in to look around**:
 search, filter, open a product, keep a wish list and fill the cart all work for a guest (they are kept in
-this browser). Signing in with **Google** is needed only to:
+this browser), and so does **placing an order**. Signing in with **Google** is needed only to:
 
-- **place an order** (Go to checkout / Buy now asks a guest to sign in; the cart is kept),
-- see **Your orders** and **Your profile**,
-- **write a review**, and, for the owner, to use **Sell an item**.
+- see **Your profile** and **write a review**,
+- and, for the owner, to use **Sell an item** and **Customer orders**.
 
 A guest sees a **Sign in** button in the top bar (next to the shop's name on a phone). It opens a small pop-up with
-Google's button. When a guest signs in, the guest cart, wish list and recently viewed items are added to the
+Google's button. When a guest signs in, the guest cart, wish list, orders and recently viewed items are added to the
 account's (the same item adds up, never more than 10 or what is in stock), then the store opens again where the
-shopper was, or at the checkout if that is why they signed in. Signing out leaves the store open as a guest.
+shopper was. Signing out leaves the store open as a guest.
 If the store is open in two tabs, signing in or out in one makes the other follow.
 
 Google sign-in needs a one-time setup (below)
@@ -218,17 +220,17 @@ top-right corner of the store to sign out.
 Accounts are saved per address, so accounts made on the double-clicked `index.html`
 and on `http://localhost:8080` are separate.
 
-## Selling and deleting your items
+## Adding, changing and deleting your items
 
 Click the **+** button in the header to sell an item: choose a photo, add a name and price, and save.
-Your items have a red **Delete item** button on their card and a **Delete this item** button on
-their product page. Only you see these buttons.
+Every item has an **Edit item** and a red **Delete item** button. Only you see these buttons.
+For a discount, type the higher old price too: shoppers see it crossed out.
 
 **Where is it saved?** The note at the top of the Sell page always says:
 
 - **Saved only in this browser** (amber): there is no shop server yet. Only this browser has your items,
   **other shoppers do not see them**, not even the photo. Put the shop online (next section) to fix it.
-- **Connect to save online** (amber): the server is set up; type the owner password under **Shop server**.
+- **Sign in again to save online** (amber): press the button and choose your Google account.
 - **Saved online** (green): every item you add, with its photo, goes to the online database
   (its address is in the note) and every shopper sees it. The last line of the note says if the server answers.
 
@@ -244,17 +246,15 @@ It is always on (your laptop can be off), needs **no credit card**, and the free
    - installs wrangler (Cloudflare's tool), the first time
    - opens your browser to log in to Cloudflare (a free account: <https://dash.cloudflare.com/sign-up>): click **Allow**
    - puts the server online and makes the database by itself (if it asks for a `workers.dev` name, type a short name)
-   - asks for the **owner password** (nothing shows while you type; it is kept as a Cloudflare secret, never in a file)
-   - writes the server's address into `public/js/core/data.js`, like
+   - checks that the server answers, and writes its address into `public/js/core/data.js`, like
      `const SHOP_SERVER = "https://katharshop-api.your-name.workers.dev";`
-3. Publish it: in the main folder run `git add -A`, `git commit -m "Put the shop online"`, `git push`.
-   The live site updates in a minute or two.
-4. Open the live shop, sign in as the owner, open **Sell an item**, type the owner password under **Shop server** and
-   press **Connect**. The note at the top turns green: **Saved online**.
+   - publishes the shop (commits those two lines and pushes to `main`). The live site updates in a minute or two.
+3. Open the live shop and sign in with the owner's Google account (sign out first if you were signed in).
+   The note on the **Sell an item** page is green: **Saved online**.
 
 From then on every product the owner adds is saved in the online database with its photo, and every shopper's store
-shows it within 30 seconds (straight away on their next visit). Deleting works the same way, for everyone.
-You can run `deploy-cloud.bat` again any time, to change the owner password or after the server's code changed.
+shows it within a minute (straight away on their next visit). Deleting works the same way, for everyone.
+You can run `deploy-cloud.bat` again any time, for example after the server's code changed.
 Your products stay.
 
 **By hand** (the same, without the .bat), in the `cloud` folder:
@@ -262,24 +262,25 @@ Your products stay.
 ```bash
 npm install
 npx wrangler login
-npm run deploy                          # prints the server's address; the first run makes the D1 database
-npx wrangler secret put OWNER_PASSWORD  # asks for the owner password
+npm run deploy        # prints the server's address; the first run makes the D1 database
 ```
 
 then put the address in `data.js` as above. `https://your-server-address/api/health` in a browser shows
 `"ok":true` when the server works.
 
 **How it works.** `worker.js` receives every request; `api.js` answers the addresses the store calls
-(`/api/owner/login`, `/api/products/state`, `/api/products/added`, `POST /api/products`, `DELETE /api/products/{id}`)
-plus `/api/health` and `/api/products/{id}/photo`; `d1-store.js` keeps the data in three small tables (`products`,
-`owner_sessions`, `login_misses`; made by themselves). The product list carries each photo as a link and not as
+(the list is at the top of that file); `d1-store.js` keeps the data in small tables (`products`, `orders`,
+`owner_sessions`, `order_counts`, `counters`; made by themselves). The product list carries each photo as a link and not as
 a long text, so the list stays small and fast. A photo is kept by the visitor's browser for a year.
-The owner's sign-in lasts 30 days (only a hash of it is stored), and after 10 wrong passwords from one address
-that address waits 15 minutes. Only the owner's email (`OWNER_EMAILS` in `wrangler.jsonc`) can add and delete,
-and only the live site and `start.bat` on your computer (`CORS_ORIGINS`) may call the server from a browser.
+
+**Who may do what.** There is no password: the owner signs in with Google, the server checks Google's signature on
+that sign-in and that the email is the owner's (`OWNER_EMAILS` in `wrangler.jsonc`), and gives a key for 30 days
+(only a hash of it is stored). Only with that key can anybody change products or see the orders. Shoppers can only place
+orders, at most 20 an hour from one internet address. Only the live site and `start.bat` on your computer (`CORS_ORIGINS`)
+may call the server from a browser.
 
 **The free plan** (Cloudflare's numbers in November 2026; they can change): the Worker may answer 100,000 requests a day;
-D1 may read 5 million rows and write 100,000 rows a day and keep 5 GB. Every open store page asks for changes twice a minute,
+D1 may read 5 million rows and write 100,000 rows a day and keep 5 GB. Every open store page asks for changes once a minute,
 only while it is on screen. If a day's limit were ever used up, the live site still opens and shows the products it saw last,
 and everything works again after midnight UTC. Nothing is lost.
 
@@ -290,5 +291,5 @@ npx wrangler d1 execute katharshop --remote --command "SELECT id, title, price, 
 npx wrangler d1 time-travel info katharshop      # D1 keeps 7 days of history: you can restore the database to any minute
 ```
 
-**Trying it on your own computer** (no Cloudflare account needed): in `cloud`, copy `.dev.vars.example` to `.dev.vars`,
+**Trying it on your own computer** (no Cloudflare account needed): in `cloud`, run `npm install` once,
 then `npm run dev` starts the server at <http://localhost:8787> with a throw-away local database.

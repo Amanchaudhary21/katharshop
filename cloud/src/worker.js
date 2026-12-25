@@ -1,14 +1,14 @@
 /* ==================================================================
    worker.js - The online shop server. Cloudflare runs this file for every request to the server's
    address (https://katharshop-api.<your-name>.workers.dev). The store itself (the pages, the pictures)
-   stays on GitHub Pages; this server only keeps the products the owner adds, in a free D1 database,
-   so every shopper sees them.
+   stays on GitHub Pages; this server keeps the products the owner adds (so every shopper sees them) and the orders,
+   in a free D1 database.
 
    Settings (wrangler.jsonc, and one secret):
      DB              the D1 database (made by itself the first time you run "npm run deploy")
-     OWNER_EMAILS    who may add and delete products (the owner's Gmail)
+     OWNER_EMAILS    who may change the shop and see the orders (the owner's Gmail)
      CORS_ORIGINS    the web addresses of the store that may call this server
-     OWNER_PASSWORD  the secret password the owner types once on the Sell page ("npx wrangler secret put OWNER_PASSWORD")
+     GOOGLE_CLIENT_ID the shop's Google sign-in (the same as in public/js/core/auth.js)
    ================================================================== */
 import { handleApi } from "./api.js";
 import { D1Store } from "./d1-store.js";
@@ -33,7 +33,7 @@ export default {
     /* the server's own address in a browser: a small "it works" page */
     if (pathname === "/") {
       return new Response(html(`<h1>Katharshop shop server is running &#10003;</h1>
-<p>It keeps the products the owner adds, so every shopper sees them.</p>
+<p>It keeps the shop's products and orders.</p>
 <p>The shop: <a href="https://amanchaudhary21.github.io/katharshop/">amanchaudhary21.github.io/katharshop</a></p>
 <p>Check: <a href="/api/health"><code>/api/health</code></a></p>`), { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
     }

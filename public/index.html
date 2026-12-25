@@ -20,7 +20,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=DM+Mono:wght@400;500&family=Hanken+Grotesk:wght@400;500;600;700&family=Mukta:wght@400;500;600;700;800&display=swap">
 
   <!-- Our own CSS file: all the colors and the layout live here -->
-  <link rel="stylesheet" href="css/style.css?v=27">
+  <link rel="stylesheet" href="css/style.css?v=28">
 </head>
 <body>
 
@@ -80,7 +80,7 @@
     <div class="cols">
       <div>
         <h3 data-t>About Katharshop</h3>
-        <p data-t>Katharshop is an online marketplace: find what you need, add it to your cart and pay with eSewa, Khalti or cash on delivery.</p>
+        <p data-t>Katharshop is an online marketplace: find what you need, add it to your cart and order. We contact you about payment and delivery.</p>
       </div>
       <div>
         <h3 data-t>Shop with us</h3>
@@ -89,6 +89,13 @@
           <li data-t>Save items to your wish list</li>
           <li data-t>Add items to your cart and check out</li>
           <li data-t>Place an order and see it in Your orders</li>
+        </ul>
+      </div>
+      <div>
+        <h3 data-t>Help</h3>
+        <ul id="footHelp">
+          <li data-t>Wrong or broken item? Contact us and tell us your order number.</li>
+          <li><a href="privacy.html" data-t>Privacy Policy</a></li>
         </ul>
       </div>
     </div>
@@ -100,18 +107,18 @@
      Keep this order. Each file uses things made by the files above it. -->
 <!-- ?v= makes browsers fetch fresh copies; raise the number when you change the CSS or JS -->
 <script src="js/core/i18n.js?v=6"></script>
-<script src="js/i18n/ne.js?v=17"></script>
-<script src="js/core/data.js?v=14"></script>
-<script src="js/core/auth.js?v=19"></script>
+<script src="js/i18n/ne.js?v=18"></script>
+<script src="js/core/data.js?v=15"></script>
+<script src="js/core/auth.js?v=20"></script>
 <script src="js/core/art.js?v=3"></script>
-<script src="js/core/core.js?v=17"></script>
+<script src="js/core/core.js?v=18"></script>
 <script src="js/pages/home.js?v=11"></script>
-<script src="js/pages/product.js?v=8"></script>
-<script src="js/pages/cart.js?v=9"></script>
-<script src="js/pages/checkout.js?v=16"></script>
-<script src="js/pages/sell.js?v=13"></script>
-<script src="js/pages/account.js?v=10"></script>
-<script src="js/main.js?v=15"></script>
+<script src="js/pages/product.js?v=9"></script>
+<script src="js/pages/cart.js?v=10"></script>
+<script src="js/pages/checkout.js?v=17"></script>
+<script src="js/pages/sell.js?v=14"></script>
+<script src="js/pages/account.js?v=11"></script>
+<script src="js/main.js?v=16"></script>
 <!-- Service worker: makes the store installable as an app and lets it open offline (see sw.js) -->
 <script>
   if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("sw.js").catch(() => {});

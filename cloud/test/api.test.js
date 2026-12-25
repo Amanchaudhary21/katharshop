@@ -3,7 +3,7 @@
    Run:  npm test   (in the cloud folder, or in the main folder) */
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { handleApi, toJson, MAX_PHOTO, LOCK_MS, SESSION_MS } from "../src/api.js";
+import { handleApi, toJson, MAX_PHOTO, HOUR_MS, ORDERS_PER_HOUR, SESSION_MS } from "../src/api.js";
 import { D1Store } from "../src/d1-store.js";
 import { DEPARTMENTS } from "../src/departments.js";
 import { MemoryStore } from "./memory-store.js";
@@ -11,30 +11,39 @@ import { openD1, sqliteAvailable } from "./d1-shim.js";
 
 const ORIGIN = "https://amanchaudhary21.github.io";
 const OWNER = "amanecdy@gmail.com";
-const PASSWORD = "correct horse";
+const CLIENT = "shop.apps.googleusercontent.com";
+/* our own "Google": a key pair, and tokens signed with it like the real ones */
+const RSA = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
+const newKeys = () => crypto.subtle.generateKey({ ...RSA, modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]) }, true, ["sign", "verify"]);
+const [googlePair, falsePair] = await Promise.all([newKeys(), newKeys()]);
+const googleKeys = async () => [{ ...await crypto.subtle.exportKey("jwk", googlePair.publicKey), kid: "g1" }];
+const b64 = v => Buffer.from(typeof v === "string" ? v : JSON.stringify(v)).toString("base64url");
+async function googleToken(now, claims = {}, { pair = googlePair, head = { alg: "RS256", kid: "g1" } } = {}) {
+  const data = b64(head) + "." + b64({ iss: "https://accounts.google.com", aud: CLIENT, exp: now / 1000 + 3600, sub: "1", email: OWNER, email_verified: true, ...claims });
+  return data + "." + Buffer.from(await crypto.subtle.sign(RSA, pair.privateKey, Buffer.from(data))).toString("base64url");
+}
 /* a small picture: the first bytes of a JPEG, then 300 more */
 const PICTURE = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]), Buffer.alloc(300, 7)]);
 const PHOTO = "data:image/jpeg;base64," + PICTURE.toString("base64");
 const GOOD = { cat: "home", title: "Clay vase", price: 6.6409, was: 0, stock: 4, bullets: ["Handmade in Bhaktapur"], photo: PHOTO, seller: "Aman" };
 
 /** a server on the given store, and a function that calls it like a browser would */
-function app(store, env = { OWNER_PASSWORD: PASSWORD }) {
+function app(store, env = { GOOGLE_CLIENT_ID: CLIENT }) {
   const time = { now: 1_800_000_000_000 };
   async function call(method, path, { body, token, origin, ip = "1.1.1.1", headers = {}, raw } = {}) {
     const h = { "CF-Connecting-IP": ip, ...headers };
     if (token) h.Authorization = "Bearer " + token;
     if (origin) h.Origin = origin;
     if (body !== undefined && !raw) h["Content-Type"] = "application/json";
-    const res = await handleApi(new Request("https://shop.test" + path, { method, headers: h, body: raw ?? (body === undefined ? undefined : JSON.stringify(body)) }), env, store, () => time.now);
+    const res = await handleApi(new Request("https://shop.test" + path, { method, headers: h, body: raw ?? (body === undefined ? undefined : JSON.stringify(body)) }), env, store, () => time.now, googleKeys);
     const type = res.headers.get("Content-Type") || "";
     const data = type.includes("json") ? await res.json() : new Uint8Array(await res.arrayBuffer());
     return { status: res.status, headers: res.headers, data };
   }
-  async function signIn(email = OWNER, password = PASSWORD, ip) {
-    const r = await call("POST", "/api/owner/login", { body: { email, password }, ip });
-    return r.data.token;
-  }
-  return { call, signIn, time };
+  const google = async (claims, how) => call("POST", "/api/owner/google", { body: { credential: await googleToken(time.now, claims, how) } });
+  const signIn = async () => (await google()).data.token;
+  const state = async () => (await call("GET", "/api/products/added")).data.products;
+  return { call, signIn, google, time, products: state, ids: async () => (await state()).map(p => p.id) };
 }
 
 /* ---- the same tests for both kinds of store ---- */
@@ -47,9 +56,9 @@ for (const [name, makeStore] of stores) {
 
     test("a new shop is empty and the server says it is up", async () => {
       const { call } = app(makeStore());
-      assert.deepEqual((await call("GET", "/api/products/state")).data, { added: [] });
-      assert.deepEqual((await call("GET", "/api/products/added")).data, []);
-      assert.deepEqual((await call("GET", "/api/health")).data, { ok: true, products: 0, ownerReady: true });
+      assert.deepEqual((await call("GET", "/api/products/state")).data, { rev: 1 });
+      assert.deepEqual((await call("GET", "/api/products/added")).data, { rev: 1, products: [] });
+      assert.deepEqual((await call("GET", "/api/health")).data, { ok: true, products: 0 });
     });
 
     test("every answer is JSON and is never saved by the browser", async () => {
@@ -63,64 +72,47 @@ for (const [name, makeStore] of stores) {
 
     test("an unknown address is 404 in JSON", async () => {
       const { call } = app(makeStore());
-      for (const [method, path] of [["GET", "/api/nothing"], ["POST", "/api/products/state"], ["GET", "/api/products/abc/photo"], ["PUT", "/api/products"]]) {
+      for (const [method, path] of [["GET", "/api/nothing"], ["POST", "/api/products/state"], ["GET", "/api/products/abc/photo"], ["PUT", "/api/products"], ["POST", "/api/owner/login"], ["POST", "/api/orders/abc/status"]]) {
         const r = await call(method, path);
         assert.equal(r.status, 404, `${method} ${path}`);
         assert.deepEqual(r.data, { error: "Not found" });
       }
     });
 
-    describe("owner sign-in", () => {
-      test("the right email and password give a token (capitals and spaces in the email don't matter)", async () => {
-        const { call } = app(makeStore());
-        const r = await call("POST", "/api/owner/login", { body: { email: "  AmaneCDY@Gmail.com ", password: PASSWORD } });
+    describe("owner sign-in with Google", () => {
+      test("the owner's Google token gives a token of the shop, a new one each time", async () => {
+        const { google } = app(makeStore());
+        const r = await google({ email: "AmaneCDY@Gmail.com" });
         assert.equal(r.status, 200);
         assert.match(r.data.token, /^[0-9a-f]{64}$/);
-        const again = await call("POST", "/api/owner/login", { body: { email: OWNER, password: PASSWORD } });
-        assert.notEqual(again.data.token, r.data.token, "every sign-in gets its own token");
+        assert.notEqual((await google()).data.token, r.data.token);
       });
 
-      test("a wrong password, a shopper's email, or nothing at all is 401", async () => {
-        const { call } = app(makeStore());
-        for (const body of [{ email: OWNER, password: "nope" }, { email: "shopper@gmail.com", password: PASSWORD }, { email: OWNER }, { password: PASSWORD }, {}, { email: 5, password: PASSWORD }]) {
-          const r = await call("POST", "/api/owner/login", { body });
-          assert.equal(r.status, 401, JSON.stringify(body));
-          assert.deepEqual(r.data, { error: "Wrong owner email or password." });
-        }
-        const notJson = await call("POST", "/api/owner/login", { raw: "{not json" });
-        assert.equal(notJson.status, 400);
-        assert.deepEqual(notJson.data, { error: "Bad JSON." });
+      test("a token somebody made up, an old one, one for another site, or another person's is refused", async () => {
+        const { google, call } = app(makeStore());
+        assert.equal((await google({}, { pair: falsePair })).status, 401, "signed by somebody else");
+        assert.equal((await google({}, { head: { alg: "RS256", kid: "g2" } })).status, 401, "an unknown key");
+        assert.equal((await google({}, { head: { alg: "none", kid: "g1" } })).status, 401, "not signed");
+        assert.equal((await google({ exp: 1 })).status, 401, "too old");
+        assert.equal((await google({ aud: "other.apps.googleusercontent.com" })).status, 401, "for another site");
+        assert.equal((await google({ iss: "https://evil.example" })).status, 401);
+        assert.equal((await google({ email_verified: false })).status, 401);
+        assert.equal((await google({ email: "shopper@gmail.com" })).status, 403, "a real Google account, but not the owner's");
+        const good = (await googleToken(1_800_000_000_000)).split(".");
+        const changed = [good[0], b64({ iss: "https://accounts.google.com", aud: CLIENT, exp: 9e9, email: OWNER, email_verified: true, x: 1 }), good[2]].join(".");
+        for (const credential of [undefined, "", "abc", "a.b.c", 5, changed, good.slice(0, 2).join(".")])
+          assert.equal((await call("POST", "/api/owner/google", { body: { credential } })).status, 401, String(credential));
       });
 
-      test("no OWNER_PASSWORD set on the server: 503, nobody can sign in", async () => {
-        const { call } = app(makeStore(), {});
-        const r = await call("POST", "/api/owner/login", { body: { email: OWNER, password: "" } });
-        assert.equal(r.status, 503);
-        assert.match(r.data.error, /OWNER_PASSWORD/);
-        assert.equal((await call("GET", "/api/health")).data.ownerReady, false);
+      test("without a GOOGLE_CLIENT_ID on the server nobody can sign in", async () => {
+        assert.equal((await app(makeStore(), {}).google()).status, 401);
+        assert.equal((await app(makeStore(), {}).google({ aud: "" })).status, 401);
       });
 
       test("OWNER_EMAILS can name more than one owner", async () => {
-        const { call } = app(makeStore(), { OWNER_PASSWORD: PASSWORD, OWNER_EMAILS: "a@gmail.com, B@gmail.com" });
-        assert.equal((await call("POST", "/api/owner/login", { body: { email: "b@gmail.com", password: PASSWORD } })).status, 200);
-        assert.equal((await call("POST", "/api/owner/login", { body: { email: OWNER, password: PASSWORD } })).status, 401, "the default owner is replaced");
-      });
-
-      test("10 wrong passwords from one address lock it for 15 minutes; others are not affected", async () => {
-        const { call, time } = app(makeStore());
-        for (let i = 0; i < 10; i++) assert.equal((await call("POST", "/api/owner/login", { body: { email: OWNER, password: "x" + i }, ip: "9.9.9.9" })).status, 401);
-        const locked = await call("POST", "/api/owner/login", { body: { email: OWNER, password: PASSWORD }, ip: "9.9.9.9" });
-        assert.equal(locked.status, 429, "even the right password waits");
-        assert.equal((await call("POST", "/api/owner/login", { body: { email: OWNER, password: PASSWORD }, ip: "8.8.8.8" })).status, 200, "another address is fine");
-        time.now += LOCK_MS + 1;
-        assert.equal((await call("POST", "/api/owner/login", { body: { email: OWNER, password: PASSWORD }, ip: "9.9.9.9" })).status, 200, "after 15 minutes");
-      });
-
-      test("a right password clears the wrong ones", async () => {
-        const { call } = app(makeStore());
-        for (let i = 0; i < 9; i++) await call("POST", "/api/owner/login", { body: { email: OWNER, password: "x" }, ip: "7.7.7.7" });
-        assert.equal((await call("POST", "/api/owner/login", { body: { email: OWNER, password: PASSWORD }, ip: "7.7.7.7" })).status, 200);
-        for (let i = 0; i < 9; i++) assert.equal((await call("POST", "/api/owner/login", { body: { email: OWNER, password: "x" }, ip: "7.7.7.7" })).status, 401);
+        const { google } = app(makeStore(), { GOOGLE_CLIENT_ID: CLIENT, OWNER_EMAILS: "a@gmail.com, B@gmail.com" });
+        assert.equal((await google({ email: "b@gmail.com" })).status, 200);
+        assert.equal((await google()).status, 403, "the default owner is replaced");
       });
 
       test("a token works for 30 days, then the owner must connect again", async () => {
@@ -136,18 +128,18 @@ for (const [name, makeStore] of stores) {
 
     describe("adding and deleting", () => {
       test("without a token, with a made-up token, or with a shopper's token: 401, and nothing is saved", async () => {
-        const { call } = app(makeStore());
+        const { call, ids } = app(makeStore());
         for (const token of [undefined, "", "abc", "0".repeat(64), "g".repeat(64)]) {
           const r = await call("POST", "/api/products", { token, body: GOOD });
           assert.equal(r.status, 401, String(token));
-          assert.deepEqual(r.data, { error: "Connect to the shop server as the owner first." });
+          assert.deepEqual(r.data, { error: "Sign in as the owner first." });
         }
         assert.equal((await call("DELETE", "/api/products/1001")).status, 401);
-        assert.deepEqual((await call("GET", "/api/products/state")).data, { added: [] });
+        assert.deepEqual(await ids(), []);
       });
 
       test("a product is saved and comes back as the store's JavaScript wants it", async () => {
-        const { call, signIn, time } = app(makeStore());
+        const { call, signIn, time, ids, products } = app(makeStore());
         const token = await signIn();
         const r = await call("POST", "/api/products", { token, body: { ...GOOD, bullets: ["  Handmade ", "", "  ", 5, "Two"], seller: "  Aman  " } });
         assert.equal(r.status, 201);
@@ -157,18 +149,18 @@ for (const [name, makeStore] of stores) {
           photo: `/api/products/1001/photo?v=${time.now}`, created: new Date(time.now).toISOString()
         });
         assert.deepEqual(Object.keys(r.data), ["id", "cat", "art", "title", "price", "was", "rating", "n", "stock", "colors", "bullets", "specs", "kw", "age", "photo", "created"]);
-        assert.deepEqual((await call("GET", "/api/products/state")).data, { added: [1001] });
-        const list = (await call("GET", "/api/products/added")).data;
+        assert.deepEqual(await ids(), [1001]);
+        const list = await products();
         assert.deepEqual(list, [r.data]);
         assert.ok(!JSON.stringify(list).includes("base64"), "the list carries a link, not the photo");
       });
 
       test("the age counts days since it was added", async () => {
-        const { call, signIn, time } = app(makeStore());
+        const { call, signIn, time, products } = app(makeStore());
         const token = await signIn();
         await call("POST", "/api/products", { token, body: GOOD });
         time.now += 3.5 * 24 * 3600 * 1000;
-        assert.equal((await call("GET", "/api/products/added")).data[0].age, 4);
+        assert.equal((await products())[0].age, 4);
       });
 
       test("small things the Sell page may leave out get kind defaults", async () => {
@@ -206,7 +198,7 @@ for (const [name, makeStore] of stores) {
       });
 
       test("every rule has its own message", async () => {
-        const { call, signIn } = app(makeStore());
+        const { call, signIn, ids } = app(makeStore());
         const token = await signIn();
         const bad = async (body, message, status = 400) => {
           const r = await call("POST", "/api/products", { token, body: { ...GOOD, ...body } });
@@ -239,7 +231,7 @@ for (const [name, makeStore] of stores) {
         await bad({ photo: "data:image/jpeg;base64,QUJD" }, photoMessage); // far too small to be a picture
         await bad({ photo: "data:image/jpeg;base64," + "A".repeat(MAX_PHOTO) }, photoMessage);
         await bad({ bullets: ["x".repeat(601)] }, "Each point can have up to 600 letters.");
-        assert.deepEqual((await call("GET", "/api/products/state")).data, { added: [] }, "nothing was saved");
+        assert.deepEqual(await ids(), [], "nothing was saved");
       });
 
       test("a point of exactly 600 letters, and a price of exactly 1 000 000, are fine; only 10 points are kept", async () => {
@@ -275,14 +267,14 @@ for (const [name, makeStore] of stores) {
       });
 
       test("product numbers start at 1001 and are never used twice, even after a delete", async () => {
-        const { call, signIn } = app(makeStore());
+        const { call, signIn, ids } = app(makeStore());
         const token = await signIn();
-        const ids = [];
-        for (let i = 0; i < 3; i++) ids.push((await call("POST", "/api/products", { token, body: GOOD })).data.id);
-        assert.deepEqual(ids, [1001, 1002, 1003]);
+        const made = [];
+        for (let i = 0; i < 3; i++) made.push((await call("POST", "/api/products", { token, body: GOOD })).data.id);
+        assert.deepEqual(made, [1001, 1002, 1003]);
         assert.equal((await call("DELETE", "/api/products/1003", { token })).status, 200);
         assert.equal((await call("POST", "/api/products", { token, body: GOOD })).data.id, 1004, "1003 is not given again");
-        assert.deepEqual((await call("GET", "/api/products/state")).data, { added: [1001, 1002, 1004] });
+        assert.deepEqual(await ids(), [1001, 1002, 1004]);
       });
 
       test("deleting: 200 with the number, 404 the second time, 400 for a bad number", async () => {
@@ -301,6 +293,125 @@ for (const [name, makeStore] of stores) {
           assert.deepEqual(bad.data, { error: "Bad product id." });
         }
         assert.equal((await call("GET", "/api/products/1001/photo")).status, 404, "its photo is gone too");
+      });
+    });
+
+    describe("changing a product", () => {
+      const add = async (a, body = {}) => { const token = await a.signIn(); return { token, p: (await a.call("POST", "/api/products", { token, body: { ...GOOD, ...body } })).data }; };
+
+      test("only what is sent changes; the photo's link changes only with the photo; everybody is told (rev)", async () => {
+        const a = app(makeStore()), { token, p } = await add(a), rev = async () => (await a.call("GET", "/api/products/state")).data.rev;
+        const before = await rev();
+        a.time.now += 1000;
+        const r = await a.call("PUT", "/api/products/1001", { token, body: { title: "Big vase", price: 5, was: 9, stock: 7, cat: "toys", bullets: ["New"] } });
+        assert.equal(r.status, 200);
+        assert.deepEqual(r.data, { ...p, title: "Big vase", price: 5, was: 9, stock: 7, cat: "toys", bullets: ["New"] });
+        assert.deepEqual(await a.products(), [r.data]);
+        assert.equal(await rev(), before + 1);
+        const png = "data:image/png;base64," + PICTURE.toString("base64");
+        const q = (await a.call("PUT", "/api/products/1001", { token, body: { photo: png } })).data;
+        assert.notEqual(q.photo, p.photo);
+        assert.equal(q.stock, 7);
+        assert.equal((await a.call("GET", q.photo)).headers.get("Content-Type"), "image/png");
+      });
+
+      test("the same rules as for a new product; not for shoppers; an unknown product is 404", async () => {
+        const a = app(makeStore()), { token, p } = await add(a);
+        for (const body of [{ title: "ab" }, { price: 0 }, { stock: -1 }, { stock: null }, { cat: "x" }, { photo: "x" }, { was: 1 }, { was: 2_000_000 }])
+          assert.equal((await a.call("PUT", "/api/products/1001", { token, body })).status, 400, JSON.stringify(body));
+        assert.equal((await a.call("PUT", "/api/products/1001", { body: { price: 1 } })).status, 401);
+        assert.equal((await a.call("PUT", "/api/products/1002", { token, body: { price: 1 } })).status, 404);
+        assert.equal((await a.call("PUT", "/api/products/x", { token, body: { price: 1 } })).status, 400);
+        assert.deepEqual(await a.products(), [p], "nothing changed");
+      });
+    });
+
+    describe("orders", () => {
+      const KEY = n => "order-key-0000000" + n;
+      const WHO = { name: " Asha Rai ", phone: "+977 981-2345678", address: "Baneshwor, Kathmandu", note: "" };
+      async function shop(stocks = [4, 2]) {
+        const a = app(makeStore()), token = await a.signIn();
+        for (const stock of stocks) await a.call("POST", "/api/products", { token, body: { ...GOOD, stock } });
+        const order = (items, more = {}, opts = {}) => a.call("POST", "/api/orders", { body: { ...WHO, key: KEY(1), items: items.map(([id, q, price = GOOD.price]) => ({ id, q, price })), ...more }, ...opts });
+        return { ...a, token, order, stock: async () => (await a.products()).map(p => p.stock) };
+      }
+
+      test("anybody can order: it is saved for the owner, and the stock goes down by itself", async () => {
+        const s = await shop(), rev = (await s.call("GET", "/api/products/state")).data.rev;
+        const r = await s.order([[1001, 3], [1002, 1]]);
+        assert.equal(r.status, 201);
+        assert.deepEqual(r.data, { id: "KS-1001", created: s.time.now, status: "new", to: { name: "Asha Rai", phone: "+9779812345678", address: "Baneshwor, Kathmandu", note: "" },
+          items: [{ id: 1001, title: "Clay vase", q: 3, price: GOOD.price }, { id: 1002, title: "Clay vase", q: 1, price: GOOD.price }] });
+        assert.deepEqual(await s.stock(), [1, 1]);
+        assert.equal((await s.call("GET", "/api/products/state")).data.rev, rev + 1, "every shopper's page is told");
+        assert.deepEqual((await s.call("GET", "/api/orders", { token: s.token })).data, { orders: [r.data] });
+      });
+
+      test("customers' names, phones and addresses are only for the owner", async () => {
+        const s = await shop();
+        await s.order([[1001, 1]]);
+        for (const token of [undefined, "0".repeat(64)]) {
+          assert.equal((await s.call("GET", "/api/orders", { token })).status, 401);
+          assert.equal((await s.call("POST", "/api/orders/KS-1001/status", { token, body: { status: "cancelled" } })).status, 401);
+        }
+      });
+
+      test("the same order sent twice (a slow connection) is saved once", async () => {
+        const s = await shop();
+        const one = await s.order([[1001, 1]]), two = await s.order([[1001, 1]]);
+        assert.equal(two.status, 200);
+        assert.deepEqual(two.data, one.data);
+        assert.deepEqual(await s.stock(), [3, 2]);
+        const both = await Promise.all([1, 2].map(() => s.order([[1001, 1]], { key: KEY(2) })));
+        assert.equal(both[0].data.id, both[1].data.id);
+        assert.deepEqual(await s.stock(), [2, 2]);
+      });
+
+      test("more than is left, an old price or a deleted product: 409, and nothing at all is taken", async () => {
+        const s = await shop();
+        for (const items of [[[1001, 1], [1002, 3]], [[1001, 1, 1]], [[1001, 1], [1009, 1]]])
+          assert.equal((await s.order(items)).status, 409, JSON.stringify(items));
+        assert.deepEqual(await s.stock(), [4, 2]);
+        assert.deepEqual((await s.call("GET", "/api/orders", { token: s.token })).data.orders, []);
+      });
+
+      test("the last one can be sold only once, also when two people press at the same moment", async () => {
+        const s = await shop([5, 1]);
+        const got = await Promise.all([1, 2, 3].map(n => s.order([[1001, 1], [1002, 1]], { key: KEY(n) })));
+        assert.deepEqual(got.map(r => r.status).sort(), [201, 409, 409]);
+        assert.deepEqual(await s.stock(), [4, 0]);
+      });
+
+      test("a bad order is refused", async () => {
+        const s = await shop();
+        for (const more of [{ name: "" }, { phone: "123" }, { phone: "<b>9812345678" }, { address: "x" }, { address: "x".repeat(301) }, { note: "x".repeat(301) }, { key: "short" }, { items: [] }, { items: "x" }, { items: [null] },
+          { items: [{ id: 1001, q: 0, price: GOOD.price }] }, { items: [{ id: 1001, q: -2, price: GOOD.price }] }, { items: [{ id: 1001, q: 1.5, price: GOOD.price }] }, { items: [{ id: 1001, q: 11, price: GOOD.price }] },
+          { items: [1, 2].map(() => ({ id: 1001, q: 1, price: GOOD.price })) }])
+          assert.equal((await s.order([[1001, 1]], more)).status, 400, JSON.stringify(more).slice(0, 80));
+        assert.deepEqual(await s.stock(), [4, 2]);
+      });
+
+      test("cancelling puts the items back, once; a finished order keeps them out", async () => {
+        const s = await shop(), set = (id, status) => s.call("POST", `/api/orders/${id}/status`, { token: s.token, body: { status } });
+        await s.order([[1001, 2]]);
+        assert.equal((await set("KS-1001", "done")).status, 200);
+        assert.deepEqual(await s.stock(), [2, 2]);
+        assert.equal((await set("KS-1001", "nonsense")).status, 400);
+        assert.equal((await set("KS-1001", "cancelled")).status, 200);
+        assert.deepEqual(await s.stock(), [4, 2]);
+        for (const status of ["cancelled", "new", "done"]) assert.equal((await set("KS-1001", status)).status, 409, status);
+        assert.deepEqual(await s.stock(), [4, 2]);
+        assert.equal((await set("KS-9999", "done")).status, 409);
+        assert.equal((await s.call("GET", "/api/orders", { token: s.token })).data.orders[0].status, "cancelled");
+      });
+
+      test(`one internet address can order ${ORDERS_PER_HOUR} times an hour`, async () => {
+        const s = await shop([1000]);
+        for (let i = 0; i < ORDERS_PER_HOUR; i++) assert.equal((await s.order([[1001, 1]], { key: KEY(100 + i) })).status, 201);
+        assert.equal((await s.order([[1001, 1]], { key: KEY(900) })).status, 429);
+        assert.equal((await s.order([[1001, 1]], { key: KEY(901) }, { ip: "2.2.2.2" })).status, 201);
+        s.time.now += HOUR_MS + 1;
+        assert.equal((await s.order([[1001, 1]], { key: KEY(902) })).status, 201);
       });
     });
 
@@ -353,7 +464,7 @@ for (const [name, makeStore] of stores) {
         const r = await call("OPTIONS", "/api/products", { origin: ORIGIN, headers: { "Access-Control-Request-Method": "POST" } });
         assert.equal(r.status, 204);
         assert.equal(r.headers.get("Access-Control-Allow-Origin"), ORIGIN);
-        assert.equal(r.headers.get("Access-Control-Allow-Methods"), "GET, POST, DELETE");
+        assert.equal(r.headers.get("Access-Control-Allow-Methods"), "GET, POST, PUT, DELETE");
         const allowed = r.headers.get("Access-Control-Allow-Headers").split(",").map(s => s.trim().toLowerCase());
         for (const h of ["content-type", "authorization"]) assert.ok(allowed.includes(h), h);
         const stranger = await call("OPTIONS", "/api/products", { origin: "https://evil.example" });
@@ -372,7 +483,7 @@ for (const [name, makeStore] of stores) {
       });
 
       test("CORS_ORIGINS can name more addresses", async () => {
-        const { call } = app(makeStore(), { OWNER_PASSWORD: PASSWORD, CORS_ORIGINS: "http://localhost:8080, https://shop.example" });
+        const { call } = app(makeStore(), { GOOGLE_CLIENT_ID: CLIENT, CORS_ORIGINS: "http://localhost:8080, https://shop.example" });
         assert.equal((await call("GET", "/api/health", { origin: "http://localhost:8080" })).headers.get("Access-Control-Allow-Origin"), "http://localhost:8080");
         assert.equal((await call("GET", "/api/health", { origin: ORIGIN })).headers.get("Access-Control-Allow-Origin"), null);
       });
@@ -380,7 +491,7 @@ for (const [name, makeStore] of stores) {
 
     test("a database problem is a 500 JSON answer, not a crash", async () => {
       const store = makeStore();
-      store.productIds = async () => { throw new Error("the database is busy"); };
+      store.rev = async () => { throw new Error("the database is busy"); };
       const { call } = app(store);
       const log = console.error;
       console.error = () => {};
@@ -400,7 +511,7 @@ describe("toJson", () => {
   test("a product made 40 days ago is 41 days old; a product from the future is 1", () => {
     const base = { id: 1005, cat: "home", art: "box", title: "t", price: 1, was: 0, rating: 0, n: 0, stock: 1, colors: [], bullets: [], specs: [], kw: "" };
     const now = Date.UTC(2026, 10, 15, 12);
-    assert.equal(toJson({ ...base, created: now - 40 * 86400000 }, now).age, 41);
+    assert.equal(toJson({ ...base, created: now - 40 * 86400000, photoV: 1 }, now).age, 41);
     assert.equal(toJson({ ...base, created: now + 5 * 86400000 }, now).age, 1);
     assert.equal(toJson({ ...base, created: Date.UTC(2026, 0, 2, 3, 4, 5, 6) }, now).created, "2026-01-02T03:04:05.006Z");
   });
@@ -412,34 +523,32 @@ if (sqliteAvailable) {
       const db = openD1();
       const first = new D1Store(db);
       await first.setUp();
-      await first.insert({ cat: "home", art: "box", title: "one", price: 1, was: 0, rating: 0, n: 0, stock: 1, kw: "", colors: [], bullets: [], specs: [], photo: PHOTO, created: 1 });
+      await first.insert({ cat: "home", art: "box", title: "one", price: 1, was: 0, rating: 0, n: 0, stock: 1, kw: "", colors: [], bullets: [], specs: [], photo: PHOTO, created: 1, photoV: 1 });
       await first.setUp(); // again: nothing is lost
-      assert.deepEqual(await first.productIds(), [1001]);
+      assert.deepEqual((await first.products()).map(p => p.id), [1001]);
       // a new store object on the same database (a new request)
       const second = new D1Store(db);
       await second.setUp();
-      assert.equal(await second.insert({ cat: "home", art: "box", title: "two", price: 1, was: 0, rating: 0, n: 0, stock: 1, kw: "", colors: [], bullets: [], specs: [], photo: PHOTO, created: 2 }), 1002);
+      assert.equal(await second.insert({ cat: "home", art: "box", title: "two", price: 1, was: 0, rating: 0, n: 0, stock: 1, kw: "", colors: [], bullets: [], specs: [], photo: PHOTO, created: 2, photoV: 2 }), 1002);
     });
 
     test("old rows in the database (added by hand) are counted when the numbering starts", async () => {
       const db = openD1();
       await db.batch([db.prepare(`CREATE TABLE products (id INTEGER PRIMARY KEY, cat TEXT NOT NULL, art TEXT NOT NULL DEFAULT 'box', title TEXT NOT NULL, price REAL NOT NULL, was REAL NOT NULL DEFAULT 0,
-        rating REAL NOT NULL DEFAULT 0, n INTEGER NOT NULL DEFAULT 0, stock INTEGER NOT NULL DEFAULT 0, kw TEXT NOT NULL DEFAULT '', colors TEXT NOT NULL, bullets TEXT NOT NULL, specs TEXT NOT NULL, photo TEXT NOT NULL, created INTEGER NOT NULL)`)]);
+        rating REAL NOT NULL DEFAULT 0, n INTEGER NOT NULL DEFAULT 0, stock INTEGER NOT NULL DEFAULT 0, kw TEXT NOT NULL DEFAULT '', colors TEXT NOT NULL, bullets TEXT NOT NULL, specs TEXT NOT NULL, photo TEXT NOT NULL, created INTEGER NOT NULL, photoV INTEGER NOT NULL DEFAULT 0)`)]);
       await db.prepare("INSERT INTO products (id, cat, title, price, colors, bullets, specs, photo, created) VALUES (2500, 'home', 'old', 1, '[]', '[]', '[]', 'x', 1)").run();
       const store = new D1Store(db);
       await store.setUp();
-      assert.equal(await store.insert({ cat: "home", art: "box", title: "new", price: 1, was: 0, rating: 0, n: 0, stock: 1, kw: "", colors: [], bullets: [], specs: [], photo: PHOTO, created: 3 }), 2501);
+      assert.equal(await store.insert({ cat: "home", art: "box", title: "new", price: 1, was: 0, rating: 0, n: 0, stock: 1, kw: "", colors: [], bullets: [], specs: [], photo: PHOTO, created: 3, photoV: 3 }), 2501);
     });
 
-    test("the password lock and the owner's token live in the database, not in the server's memory", async () => {
+    test("the owner's token lives in the database, not in the server's memory", async () => {
       const db = openD1();
       const one = app(new D1Store(db));
       const token = await one.signIn();
       // a different server object (another Cloudflare machine) on the same database
       const two = app(new D1Store(db));
       assert.equal((await two.call("POST", "/api/products", { token, body: GOOD })).status, 201);
-      for (let i = 0; i < 10; i++) await one.call("POST", "/api/owner/login", { body: { email: OWNER, password: "x" }, ip: "5.5.5.5" });
-      assert.equal((await two.call("POST", "/api/owner/login", { body: { email: OWNER, password: PASSWORD }, ip: "5.5.5.5" })).status, 429);
     });
 
     test("the token itself is not in the database, only its hash", async () => {
@@ -452,16 +561,16 @@ if (sqliteAvailable) {
       assert.match(rows[0].token_hash, /^[0-9a-f]{64}$/);
     });
 
-    test("ended sign-ins and old wrong passwords are cleaned up", async () => {
+    test("ended sign-ins and old order counts are cleaned up", async () => {
       const db = openD1();
-      const { call, signIn, time } = app(new D1Store(db));
+      const store = new D1Store(db), { signIn, time } = app(store);
       await signIn();
-      await call("POST", "/api/owner/login", { body: { email: OWNER, password: "x" }, ip: "4.4.4.4" });
-      time.now += SESSION_MS + LOCK_MS;
+      await store.countOrder("4.4.4.4", time.now, HOUR_MS);
+      time.now += SESSION_MS + HOUR_MS;
       await signIn();
-      await call("POST", "/api/owner/login", { body: { email: OWNER, password: "x" }, ip: "3.3.3.3" });
+      await store.countOrder("3.3.3.3", time.now, HOUR_MS);
       assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM owner_sessions").first()).n, 1);
-      assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM login_misses").first()).n, 1);
+      assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM order_counts").first()).n, 1);
     });
   });
 }

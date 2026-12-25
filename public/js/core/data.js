@@ -6,6 +6,9 @@
 
 /* ---------- Store settings (edit freely) ---------- */
 const BRAND = "Katharshop";
+/* The owner's WhatsApp number with the country code and no + or 0 in front, like "9779812345678" (Nepal) or
+   "818012345678" (Japan). Customers send their order to it, and everybody can see it. Empty = no WhatsApp buttons. */
+const SHOP_WHATSAPP = "";
 
 /* ---------- Money: every price is in Nepali rupees (रू), in every language ----------
    Prices are saved in US dollars (also in the shop server's database) and shown in rupees with

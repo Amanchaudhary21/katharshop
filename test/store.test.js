@@ -127,7 +127,7 @@ test("every data-t text in index.html is translated into Nepali", () => {
 test("the footer speaks as a real shop: About Katharshop and Shop with us, no demo text or Store rules", () => {
   const html = fs.readFileSync(path.join(PUBLIC, "index.html"), "utf8");
   const foot = html.slice(html.indexOf('<footer class="foot">'), html.indexOf("</footer>"));
-  assert.deepEqual([...foot.matchAll(/<h3 data-t>([^<]+)<\/h3>/g)].map(m => m[1]), ["About Katharshop", "Shop with us"]);
+  assert.deepEqual([...foot.matchAll(/<h3 data-t>([^<]+)<\/h3>/g)].map(m => m[1]), ["About Katharshop", "Shop with us", "Help"]);
   assert.doesNotMatch(foot, /demo|practice|Store rules|Coupons|freeShipNote|resetBtn|topBtn/i);
   // main.js stops at the first element it can't find, so it must not look for the removed ones
   assert.doesNotMatch(fs.readFileSync(path.join(PUBLIC, "js", "main.js"), "utf8"), /freeShipNote|resetBtn|topBtn/);
@@ -148,8 +148,7 @@ test("the store is a real shop: no demo, practice, pretend or sample wording any
   assert.doesNotMatch(ne, /डेमो|काल्पनिक|नमुना|अभ्यासको अर्डर|अभ्यासका लागि/);
   const s = withProducts([saved(1001, rs(1000))], { lang: "en" });
   s.run("cartAdd(1001, 1)");
-  assert.match(s.run('summaryInner("payment")'), />Place order</);
-  assert.match(s.run("VIEWS.product({ id: 1001 }).html"), /ratings/);
+  assert.match(s.run('summaryInner("checkout")'), />Place order</);
 });
 
 test("numbers and dates in Nepali use Devanagari digits and lakh grouping", () => {
@@ -277,14 +276,12 @@ test("no server yet (live site, SHOP_SERVER empty): added items stay in the owne
   assert.match(openStore({ email: OWNER, github: "", lang: "ne" }).run("VIEWS.sell({}).html"), /यही ब्राउजरमा मात्र सुरक्षित हुन्छ<\/b>/);
 });
 
-test("with a server but not connected, the Sell page asks for the owner password", () => {
-  const s = openStore({ email: OWNER, github: WORKER });
-  const html = s.run("VIEWS.sell({}).html");
-  assert.match(html, /Connect to save online<\/b>/);
-  assert.match(html, /id="ownerForm"/);
+test("with a server but no owner token, the Sell page asks to sign in with Google again (no password)", () => {
+  const html = openStore({ email: OWNER, github: WORKER }).run("VIEWS.sell({}).html");
+  assert.match(html, /Sign in again to save online<\/b>/);
+  assert.match(html, /data-act="signin" data-reason="sell"/);
   assert.match(html, /id="saveLive"/);
-  assert.doesNotMatch(html, /class="note save-note ok"/);
-  assert.doesNotMatch(html, /MySQL|start\.bat/, "nothing about an old server when the shop is online");
+  assert.doesNotMatch(html, /class="note save-note ok"|password/i);
 });
 
 test("connected: the Sell page says the items are saved online, and where", () => {
@@ -293,7 +290,7 @@ test("connected: the Sell page says the items are saved online, and where", () =
   assert.match(html, /class="note save-note ok" id="saveNote"/);
   assert.match(html, /Saved online<\/b>/);
   assert.match(html, /online database \(katharshop-api\.aman\.workers\.dev\)/, "the owner sees the address");
-  assert.doesNotMatch(html, /id="ownerForm"/);
+  assert.doesNotMatch(html, /data-act="signin"/);
   const ne = openStore({ email: OWNER, github: WORKER, lang: "ne", saved: { "bz:ownerToken": "t0ken" } }).run("VIEWS.sell({}).html");
   assert.match(ne, /अनलाइन सुरक्षित छ<\/b>/);
   assert.match(ne, /\(katharshop-api\.aman\.workers\.dev\)/);
@@ -308,14 +305,11 @@ test("the Sell page asks the server how it is, and says it", async () => {
     await s.run("checkShopServer()");
     return { say: s.text("#saveLive"), classes: [...classes].sort(), asked: plain(s.run("asked")) };
   };
-  const ok = await check("return { ok: true, json: async () => ({ ok: true, products: 3, ownerReady: true }) };");
+  const ok = await check("return { ok: true, json: async () => ({ ok: true, products: 3 }) };");
   assert.equal(ok.say, "The shop server is working. Items online: 3.");
   assert.deepEqual(ok.classes, ["ok"]);
   assert.deepEqual(ok.asked, [WORKER + "/api/health"]);
-  assert.equal((await check("return { ok: true, json: async () => ({ ok: true, products: 3, ownerReady: true }) };", { lang: "ne" })).say, "पसलको सर्भर चलिरहेको छ। अनलाइन सामान: ३।");
-  const noPassword = await check("return { ok: true, json: async () => ({ ok: true, products: 0, ownerReady: false }) };");
-  assert.match(noPassword.say, /no owner password yet. Set OWNER_PASSWORD/);
-  assert.deepEqual(noPassword.classes, ["bad"]);
+  assert.equal((await check("return { ok: true, json: async () => ({ ok: true, products: 3 }) };", { lang: "ne" })).say, "पसलको सर्भर चलिरहेको छ। अनलाइन सामान: ३।");
   const down = await check('throw new Error("offline");');
   assert.equal(down.say, "Can't reach the shop server. Check the internet, then try again.");
   assert.deepEqual(down.classes, ["bad"]);
@@ -324,21 +318,31 @@ test("the Sell page asks the server how it is, and says it", async () => {
   assert.deepEqual(broken.classes, ["bad"]);
 });
 
-test("the owner's connect form says what is wrong: wrong password, locked, no password on the server yet, or no connection", async () => {
-  const tryConnect = async answer => {
-    const s = openStore({ email: OWNER, github: WORKER });
-    s.el("#ow_pass").value = "secret";
-    s.run(`globalThis.fetch = async () => { ${answer} }`);
-    await s.run("FORM.ownerForm()");
-    return s.text("#ow_err");
+/* the shop with a pretend server: answer(method, path, body) gives [status, data]; asked = what the shop asked for */
+function withServer(answer, list, opts = {}) {
+  const s = withProducts(list, { github: WORKER, lang: "en", ...opts }), asked = [];
+  s.run("this").fetch = async (url, o = {}) => {
+    const method = o.method || "GET", p = url.replace(WORKER + "/api", ""), body = o.body ? JSON.parse(o.body) : undefined;
+    asked.push([method, p, body, (o.headers || {}).Authorization]);
+    const [status, data] = answer(method, p, body);
+    return { ok: status < 300, status, json: async () => data, text: async () => JSON.stringify(data) };
   };
-  assert.equal(await tryConnect("return { ok: false, status: 401, json: async () => ({}) };"), "Wrong password, or this account is not the owner on the server.");
-  assert.equal(await tryConnect("return { ok: false, status: 429, json: async () => ({}) };"), "Too many wrong passwords. Wait 15 minutes, then try again.");
-  assert.match(await tryConnect("return { ok: false, status: 503, json: async () => ({}) };"), /no owner password yet. Set OWNER_PASSWORD/);
-  assert.equal(await tryConnect('throw new Error("offline");'), "Can't reach the shop server. Check the internet, then try again.");
-  const s = openStore({ email: OWNER, github: WORKER });
-  await s.run("FORM.ownerForm()"); // nothing typed
-  assert.equal(s.text("#ow_err"), "Enter the owner password.");
+  s.run("var went = [], toasts = [], redrawn = 0; go = p => { went.push(p); }; toast = m => { toasts.push(m); }; rerender = () => { redrawn++; }");
+  return Object.assign(s, { asked });
+}
+
+test("what the owner changes and what others buy shows up by itself: new, changed and deleted products, and the cart never holds more than is left", async () => {
+  let rev = 5, products = [online(1001, { stock: 2, price: 10 }), online(1003)];
+  const s = withServer((m, p) => [200, p === "/products/state" ? { rev } : { rev, products }], [saved(1001, 6.641, { stock: 9 }), saved(1002, 5)]);
+  s.run("cartAdd(1001, 6); cartAdd(1002, 1)");
+  await s.run("syncShop()");
+  assert.deepEqual(plain(s.run("P.map(p => [p.id, p.stock, p.usd])")), [[1001, 2, 10], [1003, 4, 6.641]]);
+  assert.deepEqual(plain(s.run("state.cart")), [{ id: 1001, q: 2 }]);
+  assert.equal(s.run("redrawn"), 1);
+  await s.run("syncShop()");
+  assert.deepEqual(s.asked.map(a => a[1]), ["/products/state", "/products/added", "/products/state"], "nothing changed: the list is not fetched again");
+  assert.deepEqual(JSON.parse(s.data.get("bz:srvAdded")).map(p => p.id), [1001, 1003]);
+  assert.equal(s.data.get("bz:srvRev"), "5");
 });
 
 test("server errors are explained in plain words, and a refused token is forgotten", () => {
@@ -346,8 +350,8 @@ test("server errors are explained in plain words, and a refused token is forgott
   assert.equal(s.run("serverError")({ status: 500 }), "The shop server could not do that (error 500).");
   assert.equal(s.run("serverError")(new Error("Failed to fetch")), "Can't reach the shop server. Check the internet, then try again.");
   assert.equal(s.run("ownerToken()"), "t0ken");
-  assert.match(s.run("serverError")({ status: 401 }), /needs your owner password again/);
-  assert.equal(s.run("ownerToken()"), "", "the old token is thrown away, so the page asks for the password again");
+  assert.match(s.run("serverError")({ status: 401 }), /sign in with Google again as the owner/);
+  assert.equal(s.run("ownerToken()"), "", "the old token is thrown away, so the page asks to sign in again");
 });
 
 test("art() shows the photo, names it only when asked, and never lets a quote break out", () => {
@@ -458,7 +462,7 @@ test("the order summary shows only Items and Total: no coupon box, free-delivery
   for (const lang of ["en", "ne"]) {
     const s = withProducts([saved(1001, rs(1))], { lang });
     s.run("cartAdd(1001, 1)");
-    for (const mode of ["cart", "checkout", "payment"]) {
+    for (const mode of ["cart", "checkout"]) {
       const html = s.run(`summaryInner("${mode}")`);
       assert.equal((html.match(/class="r( total)?"/g) || []).length, 2, `${lang} ${mode}: two rows`);
       assert.ok(html.includes(s.run('t("Items ({n})", { n: num(1) })')) && html.includes(s.run('t("Total")')), `${lang} ${mode}`);
@@ -482,14 +486,14 @@ test("an order is in rupees and empties the cart; an old order paid in yen still
   const old = { id: "BZ-111111", date: "2026-11-01T09:00:00.000Z", items: [{ id: 1001, q: 1, price: 1979 }], cur: "JPY",
     sub: 1979, off: 0, ship: 0, total: 1979, eta: "Nov 3 to Nov 5", pay: "PayPay", to: { name: "Asha", place: "Tokyo, Japan" } };
   const s = withProducts([saved(1001, rs(1000))], { lang: "en", saved: { "bz:u1:orders": [old] } });
-  s.run("cartAdd(1001, 2); placeOrder('BZ-123456', totals(), 'Visa ending 4242')");
+  s.run("cartAdd(1001, 2); keepOrder({ id: 'KS-1001', created: Date.now(), items: [{ id: 1001, title: 'Item 1001', q: 2, price: P[0].usd }], to: { name: 'Asha', phone: '9812345678', address: 'Kathmandu', note: '' } }, true)");
   const o = plain(s.run("state.orders[0]"));
   assert.equal(o.cur, "NPR");
-  assert.deepEqual(o.items, [{ id: 1001, q: 2, price: 1000 }]);
+  assert.deepEqual(o.items, [{ id: 1001, title: "Item 1001", q: 2, price: 1000 }]);
   assert.equal(o.total, 2000); // no delivery fee
   assert.equal("ship" in o || "off" in o || "coupon" in o, false);
   assert.equal(s.run("state.cart.length"), 0);
-  const done = s.run("VIEWS.done({ id: 'BZ-123456' }).html");
+  const done = s.run("VIEWS.done({ id: 'KS-1001' }).html");
   assert.match(done, /रू 2,000/);
   assert.doesNotMatch(done, />Delivery<|>Discount</);
   assert.match(s.run("VIEWS.done({ id: 'BZ-111111' }).html"), /￥1,979/);
@@ -504,9 +508,8 @@ test("an order is in rupees and empties the cart; an old order paid in yen still
 test("every page draws without errors, with products in the cart, wish list and orders", () => {
   for (const email of ["shopper@example.com", OWNER]) {
     const s = withProducts([saved(1001, 10, { title: "Blue Clay Vase", usdWas: 15 }), saved(1002, 40, { cat: "sports", stock: 2 })], { email });
-    s.run("cartAdd(1001, 2); cartAdd(1002, 1); toggleWish(1002); placeOrder('BZ-111111', totals(), 'Visa ending 4242'); cartAdd(1001, 1)");
-    s.run("Object.assign(CO, { first: 'Asha', last: 'Rai', email: 'asha@example.com', phone: '9812345678' })");
-    const pages = { home: {}, list: { mode: "search", q: "blue", cat: "" }, product: { id: 1001 }, cart: {}, checkout: {}, payment: {}, orders: {},
+    s.run("cartAdd(1001, 2); cartAdd(1002, 1); toggleWish(1002); keepOrder({ id: 'BZ-111111', created: Date.now(), items: [{ id: 1001, title: 'Blue Clay Vase', q: 2, price: 10 }], to: { name: 'Asha', phone: '9812345678', address: 'Kathmandu', note: '' } }, true); cartAdd(1001, 1)");
+    const pages = { home: {}, list: { mode: "search", q: "blue", cat: "" }, product: { id: 1001 }, cart: {}, checkout: {}, customers: {}, orders: {},
       wishlist: {}, account: {}, sell: {}, done: { id: "BZ-111111" } };
     for (const [name, route] of Object.entries(pages)) {
       const html = s.run("VIEWS")[name]({ name, ...route }).html;
@@ -524,13 +527,14 @@ test("router: every kind of link opens the right page", () => {
   assert.deepEqual(parse("/"), { name: "home" });
   assert.deepEqual(parse("/deals"), { name: "list", mode: "deals" });
   assert.deepEqual(parse("/checkout"), { name: "checkout" });
-  assert.deepEqual(parse("/payment"), { name: "payment" });
+  assert.deepEqual(parse("/payment"), { name: "home" }); // the old payment page is gone
   assert.deepEqual(parse("/c/home"), { name: "list", mode: "cat", cat: "home" });
   assert.deepEqual(parse("/s/blue%20mug?cat=home"), { name: "list", mode: "search", q: "blue mug", cat: "home" });
   assert.deepEqual(parse("/s"), { name: "list", mode: "search", q: "", cat: "" });
   assert.deepEqual(parse("/p/1001"), { name: "product", id: 1001 });
-  assert.deepEqual(parse("/sell?name=Clay%20vase&cat=home"), { name: "sell", title: "Clay vase", cat: "home" });
-  for (const name of ["cart", "checkout", "orders", "wishlist", "account"]) assert.deepEqual(parse("/" + name), { name });
+  assert.deepEqual(parse("/sell?name=Clay%20vase&cat=home"), { name: "sell", title: "Clay vase", cat: "home", edit: 0 });
+  assert.equal(parse("/sell?edit=1001").edit, 1001);
+  for (const name of ["cart", "checkout", "orders", "wishlist", "account", "customers"]) assert.deepEqual(parse("/" + name), { name });
   assert.deepEqual(parse("/done/BZ-123456"), { name: "done", id: "BZ-123456" });
   assert.deepEqual(parse("/no/such/page"), { name: "home" });
   assert.deepEqual(parse("/s/%E0%A4"), { name: "list", mode: "search", q: "%E0%A4", cat: "" }); // broken link text: no crash
@@ -546,11 +550,11 @@ test("esc() makes any text safe to put in the page", () => {
 test("only the owner's Google account may sell", () => {
   assert.equal(openStore({ email: OWNER }).run("IS_OWNER"), true);
   assert.equal(openStore().run("IS_OWNER"), false);
-  assert.match(openStore().run("VIEWS.sell({}).html"), /Only the store owner can add items/);
+  for (const page of ["sell", "customers"]) assert.match(openStore().run(`VIEWS.${page}({}).html`), /Only for the store owner/);
   assert.match(openStore({ email: OWNER }).run("VIEWS.sell({}).html"), /id="sellForm"/);
 });
 
-/* ---------- guests: the store opens for everyone, an account is needed to buy ---------- */
+/* ---------- guests: the store opens for everyone, also for ordering ---------- */
 test("a guest can look around and fill a cart without signing in: no sign-in screen, the cart is kept as bz:cart", () => {
   const s = withProducts([saved(1001, rs(1000)), saved(1002, rs(500))], { guest: true });
   assert.equal(s.run("USER"), null);
@@ -560,7 +564,7 @@ test("a guest can look around and fill a cart without signing in: no sign-in scr
   assert.deepEqual(plain(JSON.parse(s.data.get("bz:cart"))), [{ id: 1001, q: 2 }]);
   assert.deepEqual(plain(JSON.parse(s.data.get("bz:wish"))), [1002]);
   assert.equal(s.run("totals().count"), 2);
-  assert.deepEqual(plain(s.run("[state.orders, state.reviews]")), [[], {}]); // orders and reviews need an account
+  assert.deepEqual(plain(s.run("[state.orders, state.reviews]")), [[], {}]); // nothing yet
   for (const [name, route] of Object.entries({ home: {}, list: { mode: "search", q: "item", cat: "" }, product: { id: 1001 }, cart: {}, wishlist: {} })) {
     const html = s.run("VIEWS")[name]({ name, ...route }).html;
     assert.ok(html.length > 200, name);
@@ -580,28 +584,21 @@ test("the sign-in is a pop-up now: the old full-page sign-in screen (gate) is go
   for (const f of ["bazaar.svg", "flags.svg", "dhaka.svg"]) { assert.ok(fs.existsSync(path.join(PUBLIC, "img", "bg", f)), f); assert.match(sw, new RegExp("img/bg/" + f)); assert.match(read("css", "style.css"), new RegExp("img/bg/" + f)); }
 });
 
-test("pages that need an account (checkout, payment, orders, profile, Sell) show a guest a sign-in button instead", () => {
+test("a guest can check out; only the profile and the owner's pages ask to sign in", () => {
   const s = withProducts([saved(1001, rs(1000))], { guest: true, lang: "en" });
   s.run("cartAdd(1001, 1)");
-  for (const [name, title] of [["checkout", "Sign in to check out"], ["payment", "Sign in to check out"], ["orders", "Sign in to see your orders"],
-    ["account", "Sign in to see your profile"], ["sell", "Sign in as the store owner"]]) {
+  assert.match(s.run("VIEWS.cart({}).html"), /<a class="btn primary block" href="#\/checkout">Go to checkout<\/a>/);
+  assert.match(s.run("VIEWS.checkout({}).html"), /<form id="coForm"[\s\S]*type="submit" form="coForm">Place order</);
+  assert.match(s.run("VIEWS.orders({}).html"), /No orders yet/);
+  for (const [name, title] of [["account", "Sign in to see your profile"], ["sell", "Sign in as the store owner"], ["customers", "Sign in as the store owner"]]) {
     const html = s.run("VIEWS")[name]({ name }).html;
     assert.match(html, new RegExp("<h2>" + title + "</h2>"), name);
-    assert.match(html, /<button class="btn primary" type="button" data-act="signin" data-reason="\w+"/, name);
+    assert.match(html, /<button class="btn primary" type="button" data-act="signin" data-reason="\w+">/, name);
     assert.doesNotMatch(html, /<form|<input/, name);
   }
-  assert.match(s.run("VIEWS.checkout({}).html"), /data-next="\/checkout"/); // after signing in, the shopper lands on the checkout
-  assert.doesNotMatch(s.run("VIEWS.orders({}).html"), /data-next/);          // the others stay where they are
-  s.run("cartSet(1001, 0)");
-  assert.match(s.run("VIEWS.checkout({}).html"), /Nothing to check out/);     // nothing in the cart, nothing to sign in for yet
-});
-
-test("Go to checkout is a link for a shopper and a sign-in button for a guest (the cart is kept)", () => {
-  const shopper = withProducts([saved(1001, rs(1000))]), guest = withProducts([saved(1001, rs(1000))], { guest: true });
-  for (const s of [shopper, guest]) s.run("cartAdd(1001, 1)");
-  assert.match(shopper.run("VIEWS.cart({}).html"), /<a class="btn primary block" href="#\/checkout">Go to checkout<\/a>/);
-  assert.match(guest.run("VIEWS.cart({}).html"), /<button class="btn primary block" type="button" data-act="signin" data-reason="buy" data-next="\/checkout">Go to checkout<\/button>/);
-  assert.match(guest.run('summaryInner("checkout")'), /form="coForm"/); // the later steps keep their own buttons
+  s.run("var went = []; go = p => went.push(p); toast = () => {}; flyToCart = () => {}; pdp = { id: 1001, q: 1 }; ACT.buynow(); cartSet(1001, 0)");
+  assert.deepEqual(plain(s.run("went")), ["/checkout"]); // Buy now goes straight to checkout
+  assert.match(s.run("VIEWS.checkout({}).html"), /Nothing to check out/);
 });
 
 test("the review form is for signed-in shoppers; a guest is asked to sign in", () => {
@@ -612,35 +609,17 @@ test("the review form is for signed-in shoppers; a guest is asked to sign in", (
   assert.match(guest, /Sign in with Google to write a review\.[\s\S]*data-act="signin" data-reason="review"/);
 });
 
-test("Buy now, the checkout forms and the Sign in buttons open the sign-in pop-up for a guest, and go straight on for a shopper", () => {
-  const setup = opts => {
-    const s = withProducts([saved(1001, rs(1000))], opts);
-    s.run("var opened = [], went = []; openSignIn = o => opened.push(o); go = p => went.push(p); toast = () => {}; flyToCart = () => {}; pdp = { id: 1001, q: 1 }; ACT.buynow()");
-    return s;
-  };
-  const guest = setup({ guest: true });
-  assert.deepEqual(plain(guest.run("opened")), [{ reason: "buy", next: "/checkout" }]);
-  assert.deepEqual(plain(guest.run("went")), []);
-  assert.equal(guest.run("state.cart.length"), 1); // the item is in the cart all the same
-  guest.run("ACT.signin({ dataset: { reason: 'orders' } }); FORM.coForm(); FORM.payForm()");
-  assert.deepEqual(plain(guest.run("opened.slice(1)")), [{ reason: "orders" }, { reason: "buy", next: "/checkout" }, { reason: "buy", next: "/checkout" }]);
-  assert.deepEqual(plain(guest.run("went")), []);
-  const shopper = setup({});
-  assert.deepEqual(plain(shopper.run("went")), ["/checkout"]);
-  assert.deepEqual(plain(shopper.run("opened")), []);
-});
-
 test("the sign-in pop-up: a dialog with a place for Google's button, a way out, and the reason, in Nepali and English; no password", () => {
   for (const lang of ["en", "ne"]) {
     const s = openStore({ lang, guest: true });
-    const html = s.run('signInHtml("buy")');
+    const html = s.run('signInHtml("account")');
     assert.match(html, /^<dialog class="si" id="signIn" aria-labelledby="siHead">/);
     assert.match(html, /id="g_google"/);
     assert.equal((html.match(/data-act="signinclose"/g) || []).length, 2); // the X and "Continue shopping"
     assert.doesNotMatch(html, /type="password"|<form/);
     const why = r => s.run("signInWhy")(r);
-    const reasons = ["buy", "orders", "account", "review", "sell", undefined].map(why);
-    assert.equal(new Set(reasons).size, 6, lang); // each reason has its own line
+    const reasons = ["account", "review", "sell", undefined].map(why);
+    assert.equal(new Set(reasons).size, 4, lang); // each reason has its own line
     if (lang === "ne") reasons.forEach(r => assert.match(r, /[\u0900-\u097F]/)); // really Nepali, not left in English
   }
 });
@@ -661,7 +640,7 @@ test("when a guest signs in, the guest cart, wish list and recent items join the
     "bz:cart": [{ id: 1001, q: 3 }, { id: 1002, q: 3 }, { id: 1003, q: 1 }, { id: 4040, q: 1 }, { id: 1001, q: 0 }],
     "bz:wish": [1001, 1003], "bz:recent": [1003, 1001], "bz:theme": '"dark"',
     "bz:u1:cart": [{ id: 1001, q: 9 }, { id: 1002, q: 2 }], "bz:u1:wish": [1002, 1001], "bz:u1:recent": [1002, 1001, 1003],
-    "bz:u1:orders": [{ id: "BZ-1", total: 5, items: [] }]
+    "bz:orders": [{ id: "KS-1001", total: 7, items: [] }], "bz:u1:orders": [{ id: "BZ-1", total: 5, items: [] }]
   } });
   s.run("adoptGuestState('u1')");
   const get = k => plain(JSON.parse(s.data.get(k)));
@@ -670,28 +649,27 @@ test("when a guest signs in, the guest cart, wish list and recent items join the
   assert.deepEqual(get("bz:u1:wish"), [1002, 1001, 1003]);   // the account's first, then what the guest added
   assert.deepEqual(get("bz:u1:recent"), [1003, 1001, 1002]); // what the guest looked at last comes first
   assert.equal(get("bz:u1:theme"), "dark");
-  assert.equal(get("bz:u1:orders")[0].id, "BZ-1");           // the account's other things are not touched
-  for (const k of ["cart", "wish", "recent", "theme"]) assert.equal(s.data.has("bz:" + k), false, k); // nothing is added twice
+  assert.deepEqual(get("bz:u1:orders").map(o => o.id), ["KS-1001", "BZ-1"]); // what the guest ordered joins the account's orders
+  for (const k of ["cart", "wish", "recent", "orders", "theme"]) assert.equal(s.data.has("bz:" + k), false, k); // nothing is added twice
   // a guest with an empty cart leaves the account's cart as it was
   const quiet = withProducts([saved(1001, rs(1000))], { guest: true, saved: { "bz:u1:cart": [{ id: 1001, q: 2 }] } });
   quiet.run("adoptGuestState('u1')");
   assert.deepEqual(plain(JSON.parse(quiet.data.get("bz:u1:cart"))), [{ id: 1001, q: 2 }]);
 });
 
-test("Google sign-in for a guest: a good token starts the session, brings the cart along and reloads; a wrong one does nothing", () => {
+test("Google sign-in for a guest: a good token starts the session, brings the cart along and reloads; a wrong one does nothing", async () => {
   const s = withProducts([saved(1001, rs(1000))], { guest: true, lang: "en", saved: { "bz:cart": [{ id: 1001, q: 2 }] } });
   const body = claims => `e30.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.sig`;
   const good = { iss: "https://accounts.google.com", aud: s.run("GOOGLE_CLIENT_ID"), exp: Date.now() / 1000 + 3600, sub: "g-77",
     email: "New.Shopper@Example.com", email_verified: true, given_name: "Nima", family_name: "Sherpa", picture: "" };
   const onGoogle = s.run("onGoogle");
-  s.run("signInNext = '/checkout'");
   for (const bad of [{ ...good, aud: "someone-else.apps.googleusercontent.com" }, { ...good, iss: "https://evil.example" }, { ...good, exp: 1 }, { ...good, email_verified: false }]) {
-    onGoogle(body(bad));
+    await onGoogle(body(bad));
     assert.equal(s.text("#g_err"), "Google sign-in did not work. Please try again.");
     assert.equal(s.data.has("bz:session"), false);
     assert.equal(s.moves.reloads, 0);
   }
-  onGoogle(body(good));
+  await onGoogle(body(good));
   const user = plain(JSON.parse(s.data.get("bz:users")))[0];
   assert.equal(user.email, "new.shopper@example.com");
   assert.equal(user.first, "Nima");
@@ -699,8 +677,27 @@ test("Google sign-in for a guest: a good token starts the session, brings the ca
   assert.deepEqual(plain(JSON.parse(s.data.get(`bz:${user.id}:cart`))), [{ id: 1001, q: 2 }]);
   assert.equal(s.data.has("bz:cart"), false);
   assert.equal(s.moves.reloads, 1);
-  assert.deepEqual(s.moves.replaced, ["#/checkout"]);   // the page opens at the checkout
   assert.equal(s.data.get("bz:welcome"), "1");           // so the welcome note shows once
+});
+
+test("the owner's Google sign-in also gets a token from the shop server; a refusal signs nobody in; signing out forgets the token", async () => {
+  const claims = { iss: "https://accounts.google.com", exp: Date.now() / 1000 + 3600, sub: "g-1", email: OWNER, email_verified: true, given_name: "Aman" };
+  const signIn = async (email, answer) => {
+    const s = withServer(answer, [], { guest: true });
+    const token = `e30.${Buffer.from(JSON.stringify({ ...claims, email, aud: s.run("GOOGLE_CLIENT_ID") })).toString("base64url")}.sig`;
+    await s.run("onGoogle")(token);
+    return { s, token };
+  };
+  const { s, token } = await signIn(OWNER, () => [200, { token: "t0ken" }]);
+  assert.deepEqual(s.asked, [["POST", "/owner/google", { credential: token }, undefined]]);
+  assert.equal(s.data.get("bz:ownerToken"), "t0ken");
+  assert.equal(s.moves.reloads, 1);
+  s.run("ACT.signout()");
+  assert.equal(s.data.has("bz:ownerToken"), false);
+  const no = (await signIn(OWNER, () => [401, { error: "no" }])).s;
+  assert.equal(no.data.has("bz:session"), false);
+  assert.equal(no.text("#g_err"), "Google sign-in did not work. Please try again.");
+  assert.deepEqual((await signIn("shopper@example.com", () => [500, {}])).s.asked, [], "a shopper's sign-in is not sent to the server");
 });
 
 test("signing out keeps the colour theme and opens the store as a guest", () => {
@@ -727,162 +724,147 @@ test("profile page: Google sign-in only (no password form) and money spent in th
 });
 
 /* ---------- checkout and Sell forms ---------- */
-test("checkout asks for first name, last name, email and phone: no address, no postal code, no card", () => {
+test("checkout is one page: name, phone, address, a note and the items; nothing about paying online", () => {
   const s = openStore(), R = s.run("RULES");
-  assert.deepEqual(plain(s.run("Object.keys(RULES)")), ["first", "last", "email", "phone"]);
-  assert.deepEqual(plain(s.run("Object.keys(CO)")), ["first", "last", "email", "phone", "pay"]);
-  assert.notEqual(R.first(""), true);
-  assert.equal(R.first("Asha"), true);
-  assert.notEqual(R.last(""), true);
-  assert.equal(R.last("Rai"), true);
-  assert.notEqual(R.email("asha@example"), true);
-  assert.equal(R.email("asha@example.com"), true);
-  // the address and card code is gone
-  assert.equal(s.run("[typeof COUNTRIES, typeof zipField, typeof countryField, typeof zipLookup, typeof TEST_CARDS, typeof luhn, typeof CARD_RULES, typeof PAY_GROUPS, typeof deadline].join()"),
-    Array(9).fill("undefined").join());
-  for (const email of [OWNER, "shopper@example.com"]) for (const lang of ["en", "ne"]) {
-    const html = withProducts([saved(1001, rs(1000))], { email, lang }).run("cartAdd(1001, 1), VIEWS.checkout().html");
-    assert.deepEqual([...html.matchAll(/\bid="co_(\w+)"/g)].map(m => m[1]), ["first", "last", "email", "phone"], `${email} ${lang}`);
+  assert.deepEqual(plain(s.run("Object.keys(RULES)")), ["name", "phone", "address", "note"]);
+  for (const k of ["name", "address"]) assert.notEqual(R[k](""), true, k);
+  assert.equal(R.name("Asha"), true);
+  assert.equal(R.address("Baneshwor, Kathmandu"), true);
+  assert.equal(R.note(""), true);
+  assert.equal(s.run("[typeof PAY, typeof payBox, typeof placeOrder, typeof VIEWS.payment, typeof FORM.payForm].join()"), Array(5).fill("undefined").join());
+  for (const lang of ["en", "ne"]) {
+    const html = withProducts([saved(1001, rs(1000))], { lang }).run("cartAdd(1001, 1), VIEWS.checkout().html");
+    assert.deepEqual([...html.matchAll(/\bid="co_(\w+)"/g)].map(m => m[1]), ["name", "phone", "address", "note"], lang);
     assert.match(html, /id="co_phone"[^>]*type="tel"/);
-    assert.doesNotMatch(html, /postal|zip|street|country|region|card-?number|cc-/i, `${email} ${lang}`);
+    assert.doesNotMatch(html, /eSewa|Khalti|<img[^>]+qr|card-?number|cc-/i, lang);
   }
 });
 
-test("the phone number must be a Nepali mobile number: 10 digits starting 96, 97 or 98, +977 allowed", () => {
-  const R = openStore().run("RULES");
-  for (const ok of ["9812345678", "9741234567", "9612345678", "98-1234-5678", "981 234 5678", "+977 9812345678", "+977-9812345678", "9779812345678"])
-    assert.equal(R.phone(ok), true, ok);
-  for (const bad of ["", "12345", "981234567", "98123456789", "0123456789", "9512345678", "014123456", "abcdefghij", "+1 9812345678"])
+test("phone numbers: mobiles from Nepal and Japan, written any usual way, become WhatsApp numbers", () => {
+  const s = openStore(), wa = s.run("waNumber"), R = s.run("RULES");
+  for (const n of ["9812345678", "98-1234-5678", "981 234 5678", "+977 9812345678", "9779812345678"]) assert.equal(wa(n), "9779812345678", n);
+  for (const n of ["08012345678", "080-1234-5678", "+81 80 1234 5678", "818012345678"]) assert.equal(wa(n), "818012345678", n);
+  for (const bad of ["", "12345", "981234567", "98123456789", "0123456789", "9512345678", "0801234567", "abcdefghij", "+1 9812345678"]) {
+    assert.equal(wa(bad), "", bad);
     assert.notEqual(R.phone(bad), true, bad);
-  assert.equal(openStore({ lang: "en" }).run('RULES.phone("1")'), "Enter a 10-digit mobile number, like 98XXXXXXXX.");
-});
-
-test("payments are eSewa, Khalti and cash on delivery only", () => {
-  const s = openStore(), PAY = plain(s.run("PAY"));
-  assert.deepEqual(Object.keys(PAY), ["esewa", "khalti", "cod"]);
-  assert.deepEqual(Object.fromEntries(Object.entries(PAY).map(([k, v]) => [k, v[2]])), { esewa: "qr", khalti: "qr", cod: "cod" });
-  assert.equal(s.run("CO.pay"), "esewa");
-  // Fonepay, bank transfer, cards and the Japanese methods are gone
-  assert.equal(s.run("['fonepay', 'bank', 'card', 'paypay', 'rakuten', 'dpay', 'aupay', 'merpay', 'konbini', 'imepay'].some(k => k in PAY)"), false);
-  assert.equal(s.run("[typeof toYen, typeof yen, typeof KONBINI, typeof TEST_CARDS].join()"), "undefined,undefined,undefined,undefined");
-});
-
-test("the owner and a shopper both see the three payment methods, and every amount is in rupees", () => {
-  for (const email of [OWNER, "shopper@example.com"]) for (const lang of ["en", "ne"]) {
-    const s = withProducts([saved(1001, rs(1000))], { email, lang });
-    s.run("cartAdd(1001, 1); Object.assign(CO, { first: 'Asha', last: 'Rai', email: 'asha@example.com', phone: '9812345678' })");
-    const html = s.run("VIEWS.payment().html"), total = s.run("money(totals().total)"); // रू 1,000, delivery is free
-    assert.equal(total, lang === "en" ? "रू 1,000" : "रू १,०००");
-    assert.deepEqual([...html.matchAll(/\bid="pay-(\w+)"/g)].map(m => m[1]), ["esewa", "khalti", "cod"], `${email} ${lang}`);
-    assert.ok(html.includes(total), `${email} ${lang}: the QR text shows ${total}`);
-    assert.doesNotMatch(html, /Fonepay|connectIPS|Bank transfer|PayPay|Rakuten|konbini|Pay-easy|￥|¥|JPY/, `${email} ${lang}`);
-    if (lang === "en") for (const name of ["eSewa", "Khalti", "Cash on delivery"]) assert.ok(html.includes(name), name);
   }
 });
 
-test("checkout is two pages: details and items first, then payment on its own page; no delivery speed or fee", () => {
-  for (const lang of ["en", "ne"]) {
-    const s = withProducts([saved(1001, rs(1000))], { lang });
-    s.run("cartAdd(1001, 1)");
-    // page 1: details and items, and the button goes on to payment
-    const html = s.run("VIEWS.checkout().html");
-    assert.deepEqual([...html.matchAll(/<h2 id="h-(\w+)"[^>]*>(\d)\. /g)].map(m => m[1] + m[2]), ["you1", "items2"], lang);
-    assert.doesNotMatch(html, /id="pay-|id="payBox"|h-pay/, `${lang}: no payment on the details page`);
-    assert.match(html, new RegExp(`form="coForm">${s.run('t("Continue to payment")')}<`), lang);
-    assert.match(html, new RegExp(s.run('t("Step {n} of {total}", { n: num(1), total: num(2) })')), lang);
-    assert.doesNotMatch(html, /speed|h-speed|data-chg="ship"/, lang);
-    assert.ok(!html.includes(s.run("money(20)")) && !html.includes(s.run("money(30)")), `${lang}: no रू 20 or रू 30 fee`);
-    // page 2 without the details: back to page 1
-    const early = s.run("VIEWS.payment().html");
-    assert.match(early, /href="#\/checkout"/, lang);
-    assert.doesNotMatch(early, /id="pay-/, lang);
-    // page 2 with the details: who it is for, the three methods, and Place order
-    s.run("Object.assign(CO, { first: 'Asha', last: 'Rai', email: 'asha@example.com', phone: '9812345678' })");
-    const pay = s.run("VIEWS.payment().html");
-    assert.match(pay, /Asha Rai/);
-    assert.match(pay, /9812345678 · asha@example\.com/);
-    assert.deepEqual([...pay.matchAll(/\bid="pay-(\w+)"/g)].map(m => m[1]), ["esewa", "khalti", "cod"], lang);
-    assert.match(pay, /<form id="payForm"/);
-    assert.match(pay, new RegExp(`form="payForm">${s.run('t("Place order")')}<`), lang);
-    assert.match(pay, new RegExp(s.run('t("Step {n} of {total}", { n: num(2), total: num(2) })')), lang);
-    assert.doesNotMatch(pay, /id="co_/, `${lang}: no details form on the payment page`);
-  }
-});
+/* fills in the checkout form (the fake page has no .field boxes, so each input gets one) and presses Place order */
+const FILLED = { name: "Asha Rai", phone: "9812345678", address: "Baneshwor, Kathmandu", note: "Ring twice" };
+const order = (s, values = FILLED) => s.run(`Object.entries(${JSON.stringify(values)}).forEach(([k, v]) => { const el = $('#co_' + k); el.value = v; el.closest = () => ({ classList: { toggle() {} } }); }); FORM.coForm()`);
 
-test("product cards, the product page and the sign-in page no longer mention a free-delivery limit", () => {
-  const s = withProducts([saved(1001, rs(100)), saved(1002, rs(9000))], { lang: "en" });
-  const html = s.run("card(PM.get(1001))") + s.run("card(PM.get(1002))") + s.run("VIEWS.product({ id: 1001 }).html");
-  assert.doesNotMatch(html, /Free delivery|रू 5,300/);
-  assert.match(s.run("VIEWS.product({ id: 1001 }).html"), /Arrives/);
-  assert.doesNotMatch(fs.readFileSync(path.join(PUBLIC, "js", "core", "auth.js"), "utf8"), /Free delivery/);
-});
-
-test("each payment method explains itself in rupees, in every language", () => {
-  for (const lang of ["en", "ne"]) {
-    const s = withProducts([saved(1001, rs(1000))], { lang });
-    s.run("cartAdd(1001, 1)");
-    const total = s.run("money(totals().total)");
-    for (const k of ["esewa", "khalti", "cod"]) {
-      s.run(`CO.pay = "${k}"`);
-      const box = s.run("payBox()");
-      assert.ok(box.includes(total), `${lang} ${k}: ${total}`);
-      assert.doesNotMatch(box, /[{}]|undefined/, `${lang} ${k}: an unfilled {name}`);
-    }
-    s.run('CO.pay = "khalti"');
-    assert.match(s.run("payBox()"), /Khalti/, lang);
-  }
-});
-
-test("a cash on delivery order shows how to pay, in the rupees of the order; older orders still open", () => {
-  const s = withProducts([saved(1001, rs(1000))]);
-  s.run("cartAdd(1001, 1); placeOrder('BZ-654321', totals(), 'Cash on delivery', { kind: 'cod' })");
-  const cod = s.run("payHowTo(state.orders[0])");
-  assert.ok(cod.includes("Pay the delivery person") && cod.includes("रू 1,000"));
-  s.run("cartAdd(1001, 1); placeOrder('BZ-111222', totals(), 'eSewa')"); // a QR order has nothing left to do
-  assert.equal(s.run("payHowTo(state.orders[0])"), "");
-  // orders placed with the methods that are gone (bank transfer, konbini, cash on delivery in yen) still open without an error
-  assert.equal(s.run("payHowTo({ id: 'BZ-8', total: 1750, payInfo: { kind: 'bank', due: 'Nov 18, 23:59' } })"), "");
-  assert.equal(s.run("payHowTo({ id: 'BZ-9', total: 1583, cur: 'JPY', payInfo: { kind: 'konbini', store: 'Lawson', number: '1', jpy: '￥1,583', due: 'x' } })"), "");
-  assert.match(s.run("payHowTo({ id: 'BZ-7', total: 1583, cur: 'JPY', payInfo: { kind: 'cod', jpy: '￥1,583' } })"), /￥1,583/);
-});
-
-test("Continue to payment checks the details first; Place order on the payment page places the order", () => {
-  const s = withProducts([saved(1001, rs(1000))], { lang: "en" });
-  // the fake page has no .field boxes or toast area, so give each input a box and record toasts; go() records where the shop would go next
-  s.run("cartAdd(1001, 1); var went = [], toasts = []; go = p => { went.push(p); }; toast = m => { toasts.push(m); };" +
-    "['first', 'last', 'email', 'phone'].forEach(k => { $('#co_' + k).closest = () => ({ classList: { toggle() {} } }); });");
-  const submit = values => plain(s.run(`Object.entries(${JSON.stringify(values)}).forEach(([k, v]) => { $('#co_' + k).value = v; }); FORM.coForm(); went.slice()`));
-  // a phone number that is not a Nepali mobile: stays on the details page, with the reason under the field
-  assert.deepEqual(submit({ first: "Asha", last: "Rai", email: "asha@example.com", phone: "12345" }), []);
-  assert.equal(s.text("#err_phone"), "Enter a 10-digit mobile number, like 98XXXXXXXX.");
-  assert.equal(s.text("#err_first"), "");
-  assert.deepEqual(plain(s.run("toasts")), ["Please fix the highlighted fields."]);
-  // fixed: on to the payment page
-  assert.deepEqual(submit({ phone: "98 1234 5678" }), ["/payment"]);
-  assert.equal(s.text("#err_phone"), "");
-  assert.equal(s.run("detailsOk()"), true);
-  // cash on delivery: Place order saves the order and opens its confirmation page
-  s.run("CO.pay = 'cod'; FORM.payForm()");
-  const went = plain(s.run("went"));
-  assert.match(went[1], /^\/done\/BZ-\d{6}$/);
-  assert.deepEqual(plain(s.run("state.orders[0].to")), { name: "Asha Rai", phone: "9812345678" });
+test("Place order sends the order to the shop server, then empties the cart and shows the confirmation", async () => {
+  const s = withServer((m, p, b) => p === "/orders" ? [201, { id: "KS-1001", created: 1800000000000, status: "new", to: { name: b.name, phone: b.phone, address: b.address, note: b.note },
+    items: b.items.map(l => ({ ...l, title: "Item " + l.id })) }] : [200, { rev: 0, products: [] }], [saved(1001, rs(1000))], { guest: true });
+  s.run("cartAdd(1001, 2)");
+  await order(s, { ...FILLED, phone: "12345" });
+  assert.match(s.text("#err_phone"), /Nepal \(98XXXXXXXX\) or Japan/);
+  assert.deepEqual(s.asked, [], "nothing is sent until the form is right");
+  await order(s);
+  const [method, path_, body] = s.asked[0];
+  assert.deepEqual([method, path_], ["POST", "/orders"]);
+  assert.match(body.key, /^[0-9a-f]{32}$/);
+  assert.deepEqual({ ...body, key: 0 }, { ...FILLED, items: [{ id: 1001, q: 2, price: rs(1000) }], key: 0 });
+  assert.deepEqual(plain(s.run("went")), ["/done/KS-1001"]);
   assert.equal(s.run("state.cart.length"), 0);
-  // the payment page without details (opened from an old link) goes back to the details page
-  s.run("cartAdd(1001, 1); FORM.payForm()");
-  assert.equal(plain(s.run("went")).at(-1), "/checkout");
+  assert.equal(JSON.parse(s.data.get("bz:orders"))[0].id, "KS-1001"); // a guest's order is kept in this browser too
+  const done = s.run("VIEWS.done({ id: 'KS-1001' }).html");
+  assert.match(done, /Thank you, Asha Rai! We have your order\./);
+  assert.match(done, /रू 2,000/);
+  assert.match(done, /We contact you on <b class="mono">9812345678<\/b>/);
+  assert.doesNotMatch(done, /undefined|[{}]/);
 });
 
-test("a placed order keeps the shopper's name and phone (no email, no address), and the form empties", () => {
-  const s = withProducts([saved(1001, rs(1000))], { lang: "en" });
-  s.run("Object.assign(CO, { first: 'Asha', last: 'Rai', email: 'asha@example.com', phone: '98-1234 5678' }); cartAdd(1001, 1); placeOrder('BZ-123456', totals(), 'Cash on delivery', { kind: 'cod' })");
-  assert.deepEqual(plain(s.run("state.orders[0].to")), { name: "Asha Rai", phone: "9812345678" });
-  assert.deepEqual(plain(s.run("[CO.first, CO.last, CO.email, CO.phone]")), ["", "", "", ""]);
-  const done = s.run("VIEWS.done({ id: 'BZ-123456' }).html");
-  assert.match(done, /Thank you, Asha!/);
-  assert.match(done, /Phone number: <b class="mono">9812345678<\/b>/);
-  assert.match(done, /Arrives /);
-  assert.doesNotMatch(done, /undefined|\{place\}/);
-  assert.match(s.run("VIEWS.orders({}).html"), /Asha Rai/);
+test("an order that did not get through keeps the cart; sent again it has the same key; a changed price or stock leads back to the cart", async () => {
+  let status = 500;
+  const s = withServer((m, p) => p === "/orders" ? [status, {}] : p === "/products/state" ? [200, { rev: 9 }] : [200, { rev: 9, products: [online(1001, { stock: 1 })] }], [saved(1001, 6.641)]);
+  s.run("cartAdd(1001, 2)");
+  const sent = () => s.asked.filter(a => a[1] === "/orders").map(a => a[2].key);
+  await order(s); await order(s);
+  assert.equal(sent().length, 2);
+  assert.equal(sent()[0], sent()[1]);
+  await order(s, { ...FILLED, note: "" });
+  assert.notEqual(sent()[2], sent()[0], "a different order gets its own key");
+  assert.equal(s.run("state.cart[0].q"), 2);
+  assert.match(plain(s.run("toasts"))[0], /error 500/);
+  status = 409;
+  await order(s);
+  assert.deepEqual(plain(s.run("went")), ["/cart"]);
+  assert.deepEqual(plain(s.run("state.cart")), [{ id: 1001, q: 1 }]);
+  assert.match(plain(s.run("toasts")).at(-1), /price or stock has changed/);
+});
+
+test("the WhatsApp button has the whole order written in the message; without the shop's number there is no button", () => {
+  const o = `{ id: 'KS-1001', cur: 'NPR', total: 2000, items: [{ id: 1, title: 'Tea & "cup"', q: 2, price: 1000 }], to: { name: 'Asha', phone: '9812345678', address: 'Kathmandu', note: '' } }`;
+  const s = openStore({ lang: "en" });
+  if (!s.run("SHOP_WHATSAPP")) assert.equal(s.run(`sendButton(${o})`), "");
+  else assert.match(s.run("SHOP_WHATSAPP"), /^(97798|97797|97796|81[789]0)\d{8}$/);
+  const link = new URL(s.run(`waLink("818012345678", orderText(${o}))`));
+  assert.equal(link.origin + link.pathname, "https://wa.me/818012345678");
+  const text = link.searchParams.get("text");
+  for (const part of ["KS-1001", 'Tea & "cup" × 2 = रू 2,000', "Total: रू 2,000", "Asha", "9812345678", "Kathmandu"]) assert.ok(text.includes(part), part);
+});
+
+test("without a server and without a WhatsApp number the shop says it can't take orders, and keeps the cart", async () => {
+  const s = withServer(() => [500, {}], [], { github: "", saved: { "bz:mine": [saved(1001, 5)] } });
+  s.run("cartAdd(1001, 1)");
+  await order(s);
+  if (s.run("SHOP_WHATSAPP")) assert.match(s.run("went[0]"), /^\/done\/BZ-\d{6}$/);
+  else {
+    assert.match(s.run("toasts[0]"), /can't take orders right now/);
+    assert.equal(s.run("state.cart.length"), 1);
+  }
+});
+
+test("product cards and the product page: no invented rating, arrival date or free-delivery limit; the owner gets Edit", () => {
+  const list = [saved(1001, rs(100))];
+  const s = withProducts(list, { lang: "en" });
+  const html = s.run("card(PM.get(1001))") + s.run("VIEWS.product({ id: 1001 }).html");
+  assert.doesNotMatch(html, /Free delivery|Arrives|class="rate"|0 ratings|sell\?edit/);
+  assert.match(withProducts([saved(1002, 5, { n: 12, rating: 4.5 })]).run("card(PM.get(1002))"), /class="rate"/);
+  const owner = withProducts(list, { email: OWNER });
+  for (const page of ["card(PM.get(1001))", "VIEWS.product({ id: 1001 }).html"]) assert.match(owner.run(page), /href="#\/sell\?edit=1001"/);
+});
+
+/* ---------- the owner's pages ---------- */
+const ownerShop = (answer, list) => { const s = withServer(answer, list, { email: OWNER }); s.data.set("bz:ownerToken", "t0ken"); return s; };
+async function sell(s, values) {
+  s.run(`Object.entries(${JSON.stringify(values)}).forEach(([k, v]) => { const el = $('#sl_' + k); el.value = v; el.closest = () => ({ classList: { toggle() {} } }); }); $('#photoErr'); FORM.sellForm()`);
+  await new Promise(done => setTimeout(done, 5));
+}
+
+test("editing: the form opens filled in, and only what changed is sent (the photo and the stock stay the server's)", async () => {
+  const s = ownerShop((m, p, b) => [200, online(1001, { ...b, price: b.price })], [saved(1001, rs(1000), { stock: 7, bullets: ["One", "Two"] })]);
+  const html = s.run("VIEWS.sell({ edit: 1001 }).html");
+  assert.match(html, /Edit item<\/h1>/);
+  assert.match(html, /value="Item 1001"/);
+  assert.match(html, /id="sl_price"[^>]*value="1000"/);
+  assert.match(html, /id="sl_stock"[^>]*value="7"/);
+  assert.match(html, />One\nTwo<\/textarea>/);
+  await sell(s, { title: "New name", price: "800", was: "1000", stock: "7", cat: "home", about: "One" });
+  assert.deepEqual(s.asked[0], ["PUT", "/products/1001", { cat: "home", title: "New name", price: rs(800), was: rs(1000), bullets: ["One"] }, "Bearer t0ken"]);
+  assert.deepEqual(plain(s.run("[PM.get(1001).title, PM.get(1001).price, PM.get(1001).was, P.length]")), ["New name", 800, 1000, 1]);
+  s.run("VIEWS.sell({ edit: 1001 })");
+  await sell(s, { stock: "3" });
+  assert.equal(s.asked[1][2].stock, 3);
+});
+
+test("the customer orders page: who, where, what, a WhatsApp link to the customer, and the buttons", async () => {
+  const to = { name: "<b>Asha</b>", phone: "9812345678", address: "Kathmandu", note: "Ring twice" }, items = [{ id: 1001, title: "Vase", q: 2, price: rs(1000) }];
+  const orders = [{ id: "KS-1002", created: 1800000000000, status: "new", to, items }, { id: "KS-1001", created: 1800000000000, status: "cancelled", to, items }];
+  const s = ownerShop((m, p) => [200, p === "/orders" ? { orders } : p === "/products/state" ? { rev: 0 } : {}], [saved(1001, rs(1000))]);
+  assert.equal(typeof s.run("VIEWS.customers().mount"), "function");
+  s.el("#cuList");
+  await s.run("loadOrders()");
+  assert.equal(s.asked[0][3], "Bearer t0ken");
+  const [first, second] = s.el("#cuList").innerHTML.split("</article>");
+  assert.match(first, /&lt;b&gt;Asha&lt;\/b&gt;/);
+  assert.match(first, /https:\/\/wa\.me\/9779812345678\?text=/);
+  for (const part of ["KS-1002", "Kathmandu", "Ring twice", "रू 2,000", 'data-to="done"', 'data-to="cancelled"']) assert.ok(first.includes(part), part);
+  assert.doesNotMatch(second, /data-act="ostatus"/, "a cancelled order can't be changed");
+  await s.run("ACT.ostatus")({ dataset: { id: "KS-1002", to: "done" } });
+  assert.deepEqual(s.asked[1].slice(0, 3), ["POST", "/orders/KS-1002/status", { status: "done" }]);
 });
 
 test("Sell form rules", () => {

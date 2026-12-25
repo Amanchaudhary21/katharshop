@@ -5,11 +5,11 @@
      1. checks Node.js and installs wrangler (Cloudflare's own tool)
      2. logs you in to Cloudflare (your browser opens: log in and click Allow; the account is free)
      3. puts the server online (the free D1 database is made by itself)
-     4. asks for the owner password (typed hidden, kept as a Cloudflare secret, never in a file)
+     4. checks that the server answers
      5. writes the server's address into public/js/core/data.js (SHOP_SERVER)
-     6. checks that the server answers
+     6. publishes the shop (git commit and push of those two files), so the live site uses the server
 
-   You can run it again any time: to change the owner password, or after the server's code changed.
+   You can run it again any time, for example after the server's code changed.
    (Messages are in simple English only: the Windows console can't show Nepali letters.)
    ================================================================== */
 import { spawnSync } from "node:child_process";
@@ -53,11 +53,19 @@ export function withShopServer(dataJs, url) {
   return dataJs.replace(line, () => `const SHOP_SERVER = "${url}";`);
 }
 
+/** index.html with the next version number for data.js, so browsers fetch the changed file and not their saved copy */
+export function withNextDataVersion(html) {
+  const link = /(js\/core\/data\.js\?v=)(\d+)/;
+  if (!link.test(html)) throw new Error("No data.js?v= in index.html");
+  return html.replace(link, (_, start, n) => start + (Number(n) + 1));
+}
+
 /* ------------------------------------------------------------------ the steps */
 
 async function main() {
   const CLOUD = fileURLToPath(new URL("..", import.meta.url));
-  const DATA_JS = fileURLToPath(new URL("../../public/js/core/data.js", import.meta.url));
+  const ROOT = fileURLToPath(new URL("../..", import.meta.url));
+  const FILES = ["public/js/core/data.js", "public/index.html"];
   const windows = process.platform === "win32";
 
   const say = (text = "") => console.log(text);
@@ -117,46 +125,40 @@ async function main() {
   }
   say("The server is at: " + url);
 
-  step(4, "Owner password");
-  say("Pick a long password that only you know. You type it here (nothing shows while you type),");
-  say("and once on the Sell page of the shop ('Shop server' box, Connect). It is kept at Cloudflare, not in a file.");
-  const again = await ask("Set the owner password now? (Press Enter for yes, or type n if you set it before and it is fine): ");
-  if (!/^n/i.test(again) && run("npx", ["wrangler", "secret", "put", "OWNER_PASSWORD"]).status !== 0) stop("The owner password was not saved.");
-
-  step(5, "Telling the shop where the server is");
-  try {
-    writeFileSync(DATA_JS, withShopServer(readFileSync(DATA_JS, "utf8"), url));
-    say(`Written to public/js/core/data.js:  const SHOP_SERVER = "${url}";`);
-  } catch (e) {
-    say(`Could not change public/js/core/data.js (${e.message}). Put this line in it yourself:`);
-    say(`  const SHOP_SERVER = "${url}";`);
-  }
-
-  step(6, "Checking the server");
+  step(4, "Checking the server");
   let health = null;
-  for (let tries = 0; tries < 8 && !health; tries++) {
+  for (let tries = 0; tries < 24 && !health; tries++) {
     try {
       const res = await fetch(url + "/api/health");
       if (res.ok) health = await res.json();
     } catch (e) { /* a new address can take a minute to be known everywhere */ }
     if (!health) {
-      say("Waiting for the new address to be known (it can take a minute)...");
+      if (!tries) say("Waiting for the new address to be known (it can take a minute or two)...");
       await new Promise(done => setTimeout(done, 5000));
     }
   }
-  if (!health) say("The server did not answer yet. Wait a minute, then open " + url + "/api/health in your browser: it should show ok.");
-  else if (!health.ownerReady) say("The server works, but it has no owner password yet. Run this again and set it in step 4.");
-  else say("The server works. Items in the shop now: " + health.products + ". The owner password is set.");
+  if (!health) stop("The server did not answer yet. Wait a few minutes, then run this again.");
+  say("The server works. Items in the shop now: " + health.products + ".");
+
+  step(5, "Telling the shop where the server is");
+  const [dataJs, html] = FILES.map(f => readFileSync(join(ROOT, f), "utf8"));
+  const newData = withShopServer(dataJs, url);
+  if (newData !== dataJs) {
+    writeFileSync(join(ROOT, FILES[0]), newData);
+    writeFileSync(join(ROOT, FILES[1]), withNextDataVersion(html));
+  }
+  say(`public/js/core/data.js has:  const SHOP_SERVER = "${url}";`);
+
+  step(6, "Publishing the shop");
+  const git = (...args) => spawnSync("git", args, { cwd: ROOT, stdio: "inherit" }).status === 0; // no shell: the message has spaces
+  const changed = !git("diff", "--quiet", "HEAD", "--", ...FILES);
+  if (changed && !git("commit", "-m", "Connect the shop to its online server", "--", ...FILES)) stop("The git commit did not work.");
+  if (!git("push", "origin", "HEAD:main")) stop("The git push did not work. Read the message above.");
 
   say("\n========================================================");
-  say("DONE. Two things are left:");
-  say("  1. Publish the shop, so the live site learns the server's address. In the main folder:");
-  say("       git add -A");
-  say('       git commit -m "Put the shop online"');
-  say("       git push");
-  say("     (the live site updates in a minute or two)");
-  say("  2. Open the live shop, sign in as the owner, open 'Sell an item', type the owner password in the");
-  say("     'Shop server' box and press Connect. The note at the top turns green: saved online.");
+  say("DONE. The live shop uses the server in a minute or two.");
+  say("Open it, sign in with the owner's Google account, and press + to add an item.");
+  say("If you were signed in already, sign out and in again once.");
   say("========================================================");
 }
 

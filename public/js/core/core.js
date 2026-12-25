@@ -13,8 +13,8 @@ const when = d => fmtDate(d, { weekday: "short", month: "short", day: "numeric" 
 const addDays = n => { const d = new Date(); d.setDate(d.getDate() + n); return d; };
 
 /* Saved in this browser only, under the signed-in account (bz:<user id>:cart and so on).
-   A guest (not signed in) has a cart, wish list and recently viewed items too (bz:cart, bz:wish, bz:recent): auth.js adds them
-   to the account when the guest signs in. A guest has no orders or reviews, those need an account.
+   A guest (not signed in) has a cart, wish list, recently viewed items and orders too (bz:cart, bz:wish, bz:recent, bz:orders):
+   auth.js adds them to the account when the guest signs in. Reviews need an account.
    If storage is blocked, the shop still works until the page closes. */
 const KEY = "bz:" + (USER ? USER.id + ":" : "");
 const mem = {};
@@ -27,7 +27,7 @@ const state = {
   cart: arr(store.get("cart", [])).filter(l => l && PM.has(l.id) && l.q > 0),
   wish: arr(store.get("wish", [])).filter(id => PM.has(id)),
   recent: arr(store.get("recent", [])).filter(id => PM.has(id)),
-  orders: USER ? arr(store.get("orders", [])) : [],
+  orders: arr(store.get("orders", [])),
   reviews: USER ? store.get("reviews", {}) || {} : {},
   theme: store.get("theme", null)
 };
@@ -102,22 +102,22 @@ function card(p) {
     <button class="heart" type="button" data-act="wish" data-id="${p.id}" aria-pressed="${wished}" aria-label="${wished ? t("Remove from wish list") : t("Add to wish list")}: ${esc(p.title)}"><svg aria-hidden="true"><use href="#i-heart"/></svg></button>
     ${art(p)}
     <a class="title" href="#/p/${p.id}">${esc(p.title)}</a>
-    <div class="rate">${stars(p.rating)}<b>${num(p.rating, 1)}</b><span>(${num(p.n)})</span></div>
+    ${p.n ? `<div class="rate">${stars(p.rating)}<b>${num(p.rating, 1)}</b><span>(${num(p.n)})</span></div>` : ""}
     <div class="price-row"><span class="price">${money(p.price)}</span>${p.was ? `<span class="was">${money(p.was)}</span>` : ""}${d && (out || d < 20) ? `<span class="off">-${d}%</span>` : ""}</div>
     ${out ? "" : stockLeft(p)}
     ${out ? `<span class="stock-out">${t("Currently unavailable")}</span>` : ""}
     <button class="btn brand small" type="button" data-act="add" data-id="${p.id}" ${out ? "disabled" : ""}>${out ? t("Unavailable") : t("Add to cart")}</button>
-    ${IS_OWNER ? `<button class="btn danger small" type="button" data-act="unsell" data-id="${p.id}" aria-label="${t("Delete {name}", { name: esc(p.title) })}">${t("Delete item")}</button>` : ""}
+    ${IS_OWNER ? `<a class="btn small" href="#/sell?edit=${p.id}" aria-label="${t("Edit {name}", { name: esc(p.title) })}">${t("Edit item")}</a><button class="btn danger small" type="button" data-act="unsell" data-id="${p.id}" aria-label="${t("Delete {name}", { name: esc(p.title) })}">${t("Delete item")}</button>` : ""}
   </article>`;
 }
 const emptyState = (title, text, link, label) => `<div class="empty"><svg aria-hidden="true" style="fill:none"><use href="#i-bag"/></svg><h2>${esc(title)}</h2><p class="muted">${esc(text)}</p><a class="btn primary" href="${link}">${esc(label)}</a></div>`;
 
-/* What a guest sees instead of a page that needs an account (checkout, orders, profile, Sell): why, and a button that opens the
-   Google sign-in. reason is one of buy, orders, account, sell (see signInWhy in auth.js); next = the page to open after signing in. */
-function signInPage(reason, next) {
-  const title = ({ buy: t("Sign in to check out"), orders: t("Sign in to see your orders"), account: t("Sign in to see your profile"), sell: t("Sign in as the store owner") })[reason] || t("Sign in");
+/* What a guest sees instead of a page that needs an account (profile, Sell, customer orders): why, and a button that opens the
+   Google sign-in. reason is account or sell (see signInWhy in auth.js). */
+function signInPage(reason) {
+  const title = ({ account: t("Sign in to see your profile"), sell: t("Sign in as the store owner") })[reason] || t("Sign in");
   return { html: `<h1 class="sr" id="siTitle" tabindex="-1">${title}</h1><div class="empty"><svg aria-hidden="true" style="fill:none"><use href="#i-user"/></svg><h2>${title}</h2><p class="muted">${signInWhy(reason)}</p>
-    <button class="btn primary" type="button" data-act="signin" data-reason="${reason}"${next ? ` data-next="${next}"` : ""}>${t("Sign in with Google")}</button>
+    <button class="btn primary" type="button" data-act="signin" data-reason="${reason}">${t("Sign in with Google")}</button>
     <a class="link" href="#/">${t("Continue shopping")}</a></div>` };
 }
 
@@ -132,7 +132,7 @@ function toast(msg, link) {
 }
 
 /* ---------- shop server (API_URL in data.js) ----------
-   The owner's token comes from "Connect" on the Sell page and lets them delete for everyone. */
+   The owner's token comes with the Google sign-in (auth.js). With it the owner changes products and sees the orders. */
 const ownerToken = () => { try { return localStorage.getItem("bz:ownerToken") || ""; } catch (e) { return ""; } };
 async function api(path, opts = {}) {
   const headers = { "Content-Type": "application/json" }, t = ownerToken();
@@ -148,15 +148,48 @@ const photoSrc = photo => (photo && photo.startsWith("/") ? API_URL + photo : ph
 const fromServer = j => inShopCurrency(Object.assign(
   mk(j.id, j.cat, j.art || "box", j.title, j.price, j.was, j.rating, j.n, j.stock, j.colors, j.bullets, j.specs, j.kw, j.age),
   { photo: photoSrc(j.photo), mine: true, created: j.created, usd: j.price, usdWas: j.was || 0 })); // the server's prices are in US dollars
-/* Keep a copy of the server's added products, so they show straight away on the next visit */
+/* Keep a copy of the server's products, so they show straight away on the next visit */
+let shopRev = (() => { try { return localStorage.getItem("bz:srvAdded") ? Number(localStorage.getItem("bz:srvRev")) || 0 : 0; } catch (e) { return 0; } })();
 const saveSrvAdded = () => {
-  try { localStorage.setItem("bz:srvAdded", JSON.stringify(P.filter(p => p.mine))); }
+  try { localStorage.setItem("bz:srvAdded", JSON.stringify(P.filter(p => p.mine))); localStorage.setItem("bz:srvRev", String(shopRev)); }
   catch (e) { try { localStorage.removeItem("bz:srvAdded"); } catch (x) { /* blocked */ } /* full: they load from the server again */ }
 };
+/* What the owner adds, changes or deletes, and what other shoppers buy (the stock), shows up here too. The server's "rev" number
+   goes up at every change; only then are the products fetched again. */
+async function syncShop() {
+  let news;
+  try {
+    if ((await api("/products/state")).rev === shopRev) return;
+    news = await api("/products/added");
+  } catch (e) { return; /* server off: keep the last list */ }
+  const ids = new Set(news.products.map(j => j.id));
+  P.filter(p => !ids.has(p.id)).forEach(p => unlist(p.id));
+  news.products.forEach(j => {
+    const p = fromServer(j), old = PM.get(p.id);
+    if (old) Object.assign(old, p); else { P.push(p); PM.set(p.id, p); }
+  });
+  state.cart = state.cart.map(l => ({ ...l, q: Math.min(l.q, maxQty(PM.get(l.id))) })).filter(l => l.q > 0); // never more than is left
+  save("cart"); updateCounts();
+  shopRev = news.rev;
+  saveSrvAdded();
+  const typing = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+  if (!typing && route.name !== "sell" && route.name !== "customers") rerender(); // don't wipe a half-filled form
+}
 function serverError(e) {
-  if (e.status === 401) { try { localStorage.removeItem("bz:ownerToken"); } catch (x) { /* blocked */ } return t("The shop server needs your owner password again (Sell page)."); }
+  if (e.status === 401) { try { localStorage.removeItem("bz:ownerToken"); } catch (x) { /* blocked */ } return t("Please sign in with Google again as the owner."); }
   return e.status ? t("The shop server could not do that (error {n}).", { n: e.status }) : t("Can't reach the shop server. Check the internet, then try again.");
 }
+
+/* ---------- WhatsApp ----------
+   A mobile number as WhatsApp wants it: country code first, digits only. Nepal: 98XXXXXXXX -> 97798XXXXXXXX,
+   Japan: 080XXXXXXXX -> 8180XXXXXXXX. Anything else gives "" (not a mobile number we know). */
+function waNumber(phone) {
+  const n = String(phone || "").replace(/[\s()-]/g, "").replace(/^\+/, "");
+  if (/^(977)?9[678]\d{8}$/.test(n)) return "977" + n.slice(-10);
+  if (/^(0|81)[789]0\d{8}$/.test(n)) return "81" + n.slice(-10);
+  return "";
+}
+const waLink = (number, text) => `https://wa.me/${number}?text=${encodeURIComponent(text)}`;
 
 /* Added to cart: a copy of the product photo flies into the cart icon, then the icon bounces with a tick */
 function flyToCart(from) {
@@ -195,8 +228,8 @@ function parse(path) {
   if (a === "c" && b) return { name: "list", mode: "cat", cat: b };
   if (a === "s") return { name: "list", mode: "search", q: b || "", cat: q.get("cat") || "" };
   if (a === "p" && b) return { name: "product", id: Number(b) };
-  if (a === "sell") return { name: "sell", title: q.get("name") || "", cat: q.get("cat") || "" };
-  if (["cart", "checkout", "payment", "orders", "wishlist", "account"].includes(a)) return { name: a };
+  if (a === "sell") return { name: "sell", title: q.get("name") || "", cat: q.get("cat") || "", edit: Number(q.get("edit")) || 0 };
+  if (["cart", "checkout", "orders", "wishlist", "account", "customers"].includes(a)) return { name: a };
   if (a === "done" && b) return { name: "done", id: b };
   return { name: "home" };
 }

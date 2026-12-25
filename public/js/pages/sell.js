@@ -1,16 +1,17 @@
 /* ==================================================================
-   sell.js - The "Sell an item" page (owner only): add a product with a photo.
-   With the shop server (API_URL) products are saved in its database and every
+   sell.js - The owner's pages: "Sell an item" (add, change and delete products, with a photo)
+   and "Customer orders". With the shop server (API_URL) products are saved in its database and every
    shopper sees them; without it they are saved in this browser only (key bz:mine).
-   The note at the top of the page always says which of the two it is (saveNote).
+   The note at the top of the Sell page always says which of the two it is (saveNote).
    (file 11 of 13; the load order is at the bottom of index.html)
    ================================================================== */
 
 /* ---------- Sell an item ---------- */
-let sellPhoto = "";
+let sellPhoto = "", editing = null; // editing = the product being changed (#/sell?edit=1001), or null for a new one
 const SELL_RULES = {
   title: v => v.length >= 3 || t("Give your item a name (at least 3 letters)."),
   price: v => Number(v) > 0 || t("Enter a price above 0."),
+  was: v => v === "" || Number(v) > Number($("#sl_price").value) || t("The old price must be higher than the price."),
   stock: v => (Number.isInteger(Number(v)) && Number(v) >= 0) || t("Enter a whole number, like 10.")
 };
 
@@ -56,45 +57,54 @@ function sellField(id, label, attrs, hint) {
   return `<div class="field"><label for="sl_${id}">${label}</label><input id="sl_${id}" name="${id}" autocomplete="off" aria-describedby="slerr_${id}" ${attrs}>${hint ? `<span class="muted" style="font-size:.82rem">${hint}</span>` : ""}<div class="err" id="slerr_${id}"></div></div>`;
 }
 
-VIEWS.sell = (r = {}) => {
+/* what everybody else sees on the owner's pages; null for the owner */
+function ownerOnly() {
   if (!USER) return signInPage("sell");
-  if (!IS_OWNER) return { html: `<h1 class="sr" id="sellTitle" tabindex="-1">${t("Sell an item")}</h1>${emptyState(t("Only the store owner can add items"), t("You can still shop everything in the store."), "#/", t("Start shopping"))}` };
-  sellPhoto = "";
+  return IS_OWNER ? null : { html: `<h1 class="sr" tabindex="-1">${t("Only for the store owner")}</h1>${emptyState(t("Only for the store owner"), t("You can still shop everything in the store."), "#/", t("Start shopping"))}` };
+}
+VIEWS.sell = (r = {}) => {
+  const no = ownerOnly();
+  if (no) return no;
+  editing = PM.get(r.edit) || null;
+  sellPhoto = editing ? editing.photo : "";
+  const e = editing || {}, title = editing ? t("Edit item") : t("Sell an item");
+  const priceAttrs = CUR.digits ? 'type="number" min="0.01" step="0.01" inputmode="decimal"' : 'type="number" min="1" step="1" inputmode="numeric"';
   const mine = P.filter(isMine);
   return {
-    html: `<div class="sec-head" style="margin-top:0"><h1 id="sellTitle" tabindex="-1">${t("Sell an item")}</h1></div>
+    html: `<div class="sec-head" style="margin-top:0"><h1 id="sellTitle" tabindex="-1">${title}</h1><div class="row">${API_URL ? `<a class="btn small" href="#/customers">${t("Customer orders")}</a>` : ""}${editing ? `<a class="btn small" href="#/sell">${t("Add a new item instead")}</a>` : ""}</div></div>
     ${saveNote()}
     <form id="sellForm" class="sell-layout" novalidate>
       <section class="panel stack" aria-labelledby="h-photo"><h2 id="h-photo" style="${H2S}">1. ${t("Photo")}</h2>
         <label class="photo-drop" id="photoDrop" for="sl_photo">
-          <img id="photoPrev" alt="" hidden>
-          <span id="photoHint"><svg aria-hidden="true"><use href="#i-plus"/></svg><b>${t("Choose a photo")}</b><span class="muted">${t("JPG or PNG from your phone or computer")}</span></span>
+          <img id="photoPrev" alt="" ${editing ? `src="${esc(e.photo)}"` : "hidden"}>
+          <span id="photoHint" ${editing ? "hidden" : ""}><svg aria-hidden="true"><use href="#i-plus"/></svg><b>${t("Choose a photo")}</b><span class="muted">${t("JPG or PNG from your phone or computer")}</span></span>
         </label>
         <input id="sl_photo" type="file" accept="image/*" class="sr" data-chg="photo" aria-describedby="slerr_photo">
         <div class="err" id="slerr_photo" style="color:var(--bad)"></div>
       </section>
       <section class="panel stack" aria-labelledby="h-info"><h2 id="h-info" style="${H2S}">2. ${t("Details")}</h2>
         <div class="form-grid">
-          <div class="wide">${sellField("title", t("Item name"), `type="text" maxlength="90" value="${esc(r.title || "")}"`)}</div>
+          <div class="wide">${sellField("title", t("Item name"), `type="text" maxlength="90" value="${esc(e.title || r.title || "")}"`)}</div>
           ${/* the price is typed in rupees and saved in US dollars */
-            sellField("price", t("Price ({symbol})", { symbol: CUR.symbol.trim() }), CUR.digits ? 'type="number" min="0.01" step="0.01" inputmode="decimal"' : 'type="number" min="1" step="1" inputmode="numeric"')}
-          ${sellField("stock", t("How many in stock"), 'type="number" min="0" step="1" value="10" inputmode="numeric"')}
-          <div class="field wide"><label for="sl_cat">${t("Department")}</label><select id="sl_cat" name="cat">${CATS.map(c => `<option value="${c.id}" ${c.id === r.cat ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>
-          <div class="field wide"><label for="sl_about">${t("About this item")}</label><textarea id="sl_about" name="about" maxlength="600" placeholder="${t("One point per line")}"></textarea></div>
+            sellField("price", t("Price ({symbol})", { symbol: CUR.symbol.trim() }), `${priceAttrs} value="${e.price || ""}"`)}
+          ${sellField("was", t("Old price ({symbol}), for a discount", { symbol: CUR.symbol.trim() }), `${priceAttrs} value="${e.was || ""}"`, t("Leave it empty if there is no discount."))}
+          ${sellField("stock", t("How many in stock"), `type="number" min="0" step="1" value="${editing ? e.stock : 10}" inputmode="numeric"`, t("It goes down by itself when somebody orders."))}
+          <div class="field wide"><label for="sl_cat">${t("Department")}</label><select id="sl_cat" name="cat">${CATS.map(c => `<option value="${c.id}" ${c.id === (e.cat || r.cat) ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>
+          <div class="field wide"><label for="sl_about">${t("About this item")}</label><textarea id="sl_about" name="about" maxlength="600" placeholder="${t("One point per line")}">${editing ? esc(e.bullets.join("\n")) : ""}</textarea></div>
         </div>
-        <button class="btn brand block" type="submit">${t("Save item to the shop")}</button>
+        <button class="btn brand block" type="submit">${editing ? t("Save changes") : t("Save item to the shop")}</button>
         <p class="muted" style="font-size:.82rem">${API_URL ? t("Saved on the shop server. Every shopper sees it.") : t("Saved only in this browser.")}</p>
       </section>
     </form>
     <section class="sec" aria-labelledby="h-mine"><div class="sec-head"><h2 id="h-mine">${t("Your items ({n})", { n: num(mine.length) })}</h2></div>
       ${mine.length ? `<div class="grid">${mine.map(card).join("")}</div>`
         : `<p class="muted">${t("You have not added any items yet.")}</p>`}
-    </section>
-    ${API_URL ? serverPanel() : ""}`,
+    </section>`,
     mount: API_URL ? checkShopServer : null
   };
 };
 
+const OWNER_SIGNIN = `<div><button class="btn small" type="button" data-act="signin" data-reason="sell">${t("Sign in with Google")}</button></div>`;
 /* Where will the items be saved? Said at the top of the page, so the owner never has to guess.
    Without a server only this browser has them: other shoppers see nothing. */
 function saveNote() {
@@ -102,16 +112,16 @@ function saveNote() {
   const [kind, title, text] = !API_URL
     ? ["", t("Saved only in this browser"), t("Other shoppers can't see the items you add. To save them online for everyone, set up the free shop server (README.md, Put the shop online).")]
     : !ownerToken()
-      ? ["", t("Connect to save online"), t("Type the owner password in the Shop server box below. Until then nothing can be saved or deleted online.")]
+      ? ["", t("Sign in again to save online"), t("Press the button and choose your Google account. Until then nothing can be saved or deleted online.")]
       : ["ok", t("Saved online"), t("Every item you add is kept in the shop's online database ({host}), and every shopper sees it.", { host })];
-  return `<div class="note save-note ${kind}" id="saveNote" role="status"><b>${title}</b><span>${text}</span>${API_URL ? `<span class="muted" id="saveLive">${t("Checking the shop server...")}</span>` : ""}</div>`;
+  return `<div class="note save-note ${kind}" id="saveNote" role="status"><b>${title}</b><span>${text}</span>${API_URL && !ownerToken() ? OWNER_SIGNIN : ""}${API_URL ? `<span class="muted" id="saveLive">${t("Checking the shop server...")}</span>` : ""}</div>`;
 }
 /* After the page is shown: ask the shop server if it is working, and say so in the note */
 async function checkShopServer() {
   let say, bad = false;
   try {
     const h = await api("/health");
-    say = h.ownerReady === false ? (bad = true, t("The shop server has no owner password yet. Set OWNER_PASSWORD (see README.md).")) : t("The shop server is working. Items online: {n}.", { n: num(h.products) });
+    say = t("The shop server is working. Items online: {n}.", { n: num(h.products) });
   } catch (e) {
     bad = true;
     say = serverError(e);
@@ -156,59 +166,61 @@ FORM.sellForm = async () => {
   if (first) { first.focus(); toast(t("Please fix the highlighted fields.")); return; }
 
   const val = k => $("#sl_" + k).value.trim();
+  const usd = k => (val(k) ? toUsd(Number(val(k))) : 0); // typed in rupees, saved in US dollars
   const about = val("about").split("\n").map(s => s.trim()).filter(Boolean);
-  if (API_URL) return saveToServer(val, about);
-  const id = Math.max(1000, ...P.map(p => p.id)) + 1;
-  const p = mk(id, val("cat"), "box", val("title"), 0, 0, 0, 0, Number(val("stock")),
-    C(["Default", "#8A9BA8"]), about.length ? about : ["Added by you on this device"], [["Seller", USER.first]], "", 1);
-  p.photo = sellPhoto; p.mine = true; p.owner = USER.id;
-  p.usd = toUsd(Number(val("price"))); p.usdWas = 0; inShopCurrency(p); // saved in US dollars, shown in this currency
-  P.push(p); PM.set(id, p);
+  const item = { cat: val("cat"), title: val("title"), price: usd("price"), was: usd("was"), stock: Number(val("stock")), bullets: about, photo: sellPhoto };
+  if (API_URL) return saveToServer(item);
+  const old = editing, id = old ? old.id : Math.max(1000, ...P.map(p => p.id)) + 1;
+  const p = old || mk(id, "", "box", "", 0, 0, 0, 0, 0, C(["Default", "#8A9BA8"]), [], [["Seller", USER.first]], "", 1);
+  const before = { ...p };
+  const { price, was, ...rest } = item;
+  Object.assign(p, rest, { bullets: about.length ? about : ["Added by you on this device"], mine: true, owner: USER.id, usd: price, usdWas: was });
+  inShopCurrency(p);
+  if (!old) { P.push(p); PM.set(id, p); }
   if (!saveMine()) {
-    unlist(id);
+    if (old) Object.assign(p, before); else unlist(id);
     toast(t("Not saved: your browser storage is full or blocked. Try a smaller photo or remove some items."));
     return;
   }
-  toast(t("{name} is now in the shop", { name: `"${p.title}"` }), { href: `#/p/${id}`, label: t("View item") });
-  rerender("#sellTitle");
+  savedNote(p, old);
 };
+function savedNote(p, old) {
+  toast(t(old ? "{name} was changed" : "{name} is now in the shop", { name: `"${p.title}"` }), { href: `#/p/${p.id}`, label: t("View item") });
+  if (old) go("/sell"); else rerender("#sellTitle");
+}
 
-/* With the shop server: the product (and the date it was added) is saved in its database, and every
-   shopper's store picks it up within 30 seconds (main.js, syncShop) */
-async function saveToServer(val, about) {
-  if (!ownerToken()) {
-    toast(t("Connect to the shop server first (owner password below), then save the item again."));
-    const pass = $("#ow_pass"); if (pass) pass.focus();
-    return;
+/* With the shop server: the product is saved in its database, and every shopper's store picks it up within a minute (syncShop) */
+async function saveToServer(item) {
+  if (!ownerToken()) { toast(t("Sign in with Google again first, then save the item.")); return; }
+  const btn = $('#sellForm button[type="submit"]'), old = editing;
+  if (old) { // only what changed: a photo that is still the server's stays there, and an order that came in meanwhile keeps its place in the stock
+    if (item.photo === old.photo) delete item.photo;
+    if (item.stock === old.stock) delete item.stock;
   }
-  const btn = $('#sellForm button[type="submit"]');
   btn.disabled = true;
   let j;
   try {
-    j = await api("/products", { method: "POST", body: JSON.stringify({
-      cat: val("cat"), title: val("title"), price: toUsd(Number(val("price"))), was: 0, // US dollars
-      stock: Number(val("stock")), bullets: about, photo: sellPhoto, seller: USER.first || "" }) });
+    j = await api(old ? `/products/${old.id}` : "/products", { method: old ? "PUT" : "POST", body: JSON.stringify(old ? item : { ...item, seller: USER.first || "" }) });
   } catch (e) {
     btn.disabled = false;
-    toast(serverError(e)); if (e.status === 401) rerender("#ow_pass");
+    toast(serverError(e)); if (e.status === 401) openSignIn({ reason: "sell" });
     return;
   }
   const p = fromServer(j);
-  if (!PM.has(p.id)) { P.push(p); PM.set(p.id, p); }
+  if (PM.has(p.id)) Object.assign(PM.get(p.id), p); else { P.push(p); PM.set(p.id, p); }
   saveSrvAdded();
-  toast(t("{name} is now in the shop for every shopper", { name: `"${p.title}"` }), { href: `#/p/${p.id}`, label: t("View item") });
-  rerender("#sellTitle");
+  savedNote(p, old);
 }
 
 /* With the shop server, products are deleted from its database, so every shopper stops seeing them */
 ACT.unsell = async el => {
   const id = Number(el.dataset.id), p = PM.get(id);
   if (!p || !IS_OWNER) return;
-  if (API_URL && !ownerToken()) { go("/sell"); toast(t("Connect to the shop server first (owner password below), then delete the item again.")); return; }
+  if (API_URL && !ownerToken()) { go("/sell"); toast(t("Sign in with Google again first, then delete the item.")); return; }
   if (!confirm(t(API_URL ? "Delete {name} from the shop for every shopper?" : "Delete {name} from the shop?", { name: `"${p.title}"` }) + "\n\n" + t("It will also be removed from carts and wish lists."))) return;
   if (API_URL) {
     try { await api(`/products/${id}`, { method: "DELETE" }); }
-    catch (e) { if (e.status !== 404) { toast(serverError(e)); if (e.status === 401) rerender(); return; } /* 404: already gone */ }
+    catch (e) { if (e.status !== 404) { toast(serverError(e)); if (e.status === 401) openSignIn({ reason: "sell" }); return; } /* 404: already gone */ }
   }
   unlist(id);
   if (API_URL) saveSrvAdded(); else saveMine();
@@ -216,32 +228,44 @@ ACT.unsell = async el => {
   toast(t(API_URL ? "{name} was deleted for everyone" : "{name} was deleted", { name: `"${p.title}"` }));
 };
 
-/* ---------- Connect to the shop server (owner only) ---------- */
-function serverPanel() {
-  const on = !!ownerToken();
-  return `<section class="sec panel stack" aria-labelledby="h-server">
-    <h2 id="h-server" style="${H2S}">${t("Shop server")}</h2>
-    <p class="muted" style="font-size:.88rem">${t("Connect once with the owner password. Then the products you add or delete are saved on the shop server, and every shopper sees them.")}</p>
-    ${on ? `<div class="row"><span>${t("<b>Connected</b> to the shop server as the owner.")}</span><button class="btn small" type="button" data-act="srvout">${t("Disconnect")}</button></div>`
-      : `<form id="ownerForm" class="stack" novalidate>
-        <div class="field"><label for="ow_pass">${t("Owner password for the shop server")}</label><input id="ow_pass" type="password" autocomplete="current-password" aria-describedby="ow_err">
-          <span class="muted" style="font-size:.82rem">${t("The password you chose when you set up the shop server (OWNER_PASSWORD).")}</span>
-          <div class="err" id="ow_err" role="alert"></div></div>
-        <div class="row"><button class="btn brand" type="submit">${t("Connect")}</button></div>
-      </form>`}
-  </section>`;
-}
-FORM.ownerForm = async () => {
-  const pass = $("#ow_pass"), say = msg => { $("#ow_err").textContent = msg; pass.focus(); };
-  if (!pass.value) return say(t("Enter the owner password."));
-  try {
-    const r = await api("/owner/login", { method: "POST", body: JSON.stringify({ email: USER.email, password: pass.value }) });
-    localStorage.setItem("bz:ownerToken", r.token);
-  } catch (e) {
-    return say(e.status === 401 ? t("Wrong password, or this account is not the owner on the server.") : e.status === 429 ? t("Too many wrong passwords. Wait 15 minutes, then try again.")
-      : e.status === 503 ? t("The shop server has no owner password yet. Set OWNER_PASSWORD (see README.md).") : serverError(e));
-  }
-  rerender("#h-server");
-  toast(t("Connected to the shop server"));
+/* ---------- Customer orders (owner only) ----------
+   Every order the shop server has: who, where, what, and buttons to contact the customer or to finish or cancel the order. */
+let shopOrders = [];
+VIEWS.customers = () => {
+  const no = ownerOnly();
+  if (no) return no;
+  const head = `<div class="sec-head" style="margin-top:0"><h1 id="cuTitle" tabindex="-1">${t("Customer orders")}</h1><a class="btn small" href="#/sell">${t("Sell an item")}</a></div>`;
+  if (!API_URL) return { html: `${head}<p class="note">${t("There is no shop server yet, so orders only come to you as WhatsApp messages.")}</p>` };
+  if (!ownerToken()) return { html: `${head}<div class="note save-note"><b>${t("Sign in again to see the orders")}</b>${OWNER_SIGNIN}</div>` };
+  return { html: `${head}<div class="stack" id="cuList" style="gap:16px"><p class="muted">${t("Loading orders...")}</p></div>`, mount: loadOrders };
 };
-ACT.srvout = () => { try { localStorage.removeItem("bz:ownerToken"); } catch (e) { /* blocked */ } rerender("#ow_pass"); };
+async function loadOrders() {
+  let html;
+  try {
+    shopOrders = (await api("/orders")).orders;
+    html = shopOrders.length ? shopOrders.map(customerOrder).join("") : `<p class="muted">${t("No orders yet")}</p>`;
+  } catch (e) { html = `<div class="note bad save-note"><span>${serverError(e)}</span>${ownerToken() ? "" : OWNER_SIGNIN}</div>`; }
+  const list = $("#cuList");
+  if (list) list.innerHTML = html;
+}
+function customerOrder(o) {
+  const c = o.to, wa = waNumber(c.phone), id = `data-id="${esc(o.id)}"`;
+  const items = o.items.map(l => ({ ...l, price: toCur(l.price) }));
+  const total = roundCur(items.reduce((s, l) => s + l.price * l.q, 0));
+  const status = { new: t("New"), done: t("Finished"), cancelled: t("Cancelled") }[o.status];
+  return `<article class="order" aria-label="${t("Order {id}", { id: esc(o.id) })}">
+    <div class="order-head"><div><span class="muted">${t("Order number")}</span><b class="mono">${esc(o.id)}</b></div><div><span class="muted">${t("Order placed")}</span><b>${esc(longDate(o.created))}</b></div><div><span class="muted">${t("Total")}</span><b>${money(total)}</b></div><div><span class="pill">${status}</span></div></div>
+    <div class="order-body"><p style="padding-top:6px;overflow-wrap:anywhere"><b>${esc(c.name)}</b> · <a href="tel:${esc(c.phone)}">${esc(c.phone)}</a><br>${esc(c.address)}${c.note ? `<br><span class="muted">${t("Note")}: ${esc(c.note)}</span>` : ""}</p>
+      ${items.map(l => orderLine(l, false, CUR.code)).join("")}
+      <div class="row" style="padding-block:8px">${wa ? waButton(waLink(wa, t("Hello {name}! This is {shop}, about your order {id}.", { name: c.name, shop: BRAND, id: o.id })), t("WhatsApp the customer"), "wa small") : ""}
+        ${o.status === "cancelled" ? "" : `<button class="btn small" type="button" data-act="ostatus" ${id} data-to="${o.status === "done" ? "new" : "done"}">${o.status === "done" ? t("Not finished yet") : t("Mark as finished")}</button><button class="btn danger small" type="button" data-act="ostatus" ${id} data-to="cancelled">${t("Cancel order")}</button>`}</div></div></article>`;
+}
+ACT.ostatus = async el => {
+  const { id, to } = el.dataset;
+  if (to === "cancelled" && !confirm(t("Cancel order {id}? Its items go back into the stock.", { id }))) return;
+  el.disabled = true;
+  try { await api(`/orders/${id}/status`, { method: "POST", body: JSON.stringify({ status: to }) }); }
+  catch (e) { if (e.status !== 409) { el.disabled = false; toast(serverError(e)); return; } /* 409: already cancelled on another device */ }
+  await loadOrders();
+  if (to === "cancelled") syncShop();
+};

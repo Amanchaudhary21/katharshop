@@ -6,7 +6,6 @@
 /* ---------- Product page ---------- */
 const FORM = {};
 let pdp = { id: 0, q: 1 }, revStars = 0;
-const deliveryRange = () => t("{min} to {max}", { min: when(addDays(3)), max: when(addDays(5)) }); // when an order placed today arrives
 const stockHtml = p => (p.stock < 1 ? `<p class="stock-out">${t("Currently unavailable")}</p>` : p.stock <= 5 ? `<p class="stock-low">${t("Only {n} left in stock. Order soon.", { n: num(p.stock) })}</p>` : `<p class="stock-ok">${t("{n} left in stock", { n: num(p.stock) })}</p>`);
 const notFound = () => ({ html: emptyState(t("We could not find that page"), t("The product may have moved, or the link is old."), "#/", t("Back to the shop")) });
 
@@ -17,7 +16,7 @@ function reviewItems(p) {
 }
 function reviewsHtml(p) {
   return `<section class="sec" id="reviews" aria-labelledby="h-rev"><h2 id="h-rev" style="margin-bottom:12px">${t("Ratings and reviews")}</h2>
-    <div class="panel row" style="gap:12px 28px"><div><div class="price" style="font-size:2.4rem">${num(p.rating, 1)}</div>${stars(p.rating)}<div class="muted">${t("{n} ratings", { n: num(p.n) })}</div></div></div>
+    ${p.n ? `<div class="panel row" style="gap:12px 28px"><div><div class="price" style="font-size:2.4rem">${num(p.rating, 1)}</div>${stars(p.rating)}<div class="muted">${t("{n} ratings", { n: num(p.n) })}</div></div></div>` : ""}
     <div class="reviews" id="revList" style="margin-top:12px">${reviewItems(p)}</div>
     ${USER ? reviewForm() : `<div class="panel stack" style="margin-top:12px"><h3>${t("Write a review")}</h3><p class="muted">${signInWhy("review")}</p><div><button class="btn brand" type="button" data-act="signin" data-reason="review">${t("Sign in with Google")}</button></div></div>`}</section>`;
 }
@@ -42,20 +41,20 @@ VIEWS.product = r => {
       <div class="gallery">${art(p, true)}</div>
       <div class="pdp-info">
         <h1>${esc(p.title)}</h1>
-        <div class="rate">${stars(p.rating)}<b>${num(p.rating, 1)}</b><a href="#reviews" data-act="jump">${t("{n} ratings", { n: num(p.n) })}</a></div>
+        ${p.n ? `<div class="rate">${stars(p.rating)}<b>${num(p.rating, 1)}</b><a href="#reviews" data-act="jump">${t("{n} ratings", { n: num(p.n) })}</a></div>` : ""}
         <div class="pdp-price"><span class="price">${money(p.price)}</span>${p.was ? `<span class="was">${t("List price {amount}", { amount: money(p.was) })}</span><span class="off">${t("You save {amount} ({pct}%)", { amount: money(p.was - p.price), pct: num(d) })}</span>` : ""}</div>
         <div><h2 style="font-size:1.1rem;margin-bottom:8px">${t("About this item")}</h2><ul class="bullets">${p.bullets.map(b => `<li>${esc(b)}</li>`).join("")}</ul></div>
         <table class="specs"><caption class="sr">${t("Product details")}</caption><tbody>${p.specs.map(([k, v]) => `<tr><th scope="row">${esc(k)}</th><td>${esc(v)}</td></tr>`).join("")}<tr><th scope="row">${t("Department")}</th><td>${esc(catName(p.cat))}</td></tr></tbody></table>
       </div>
       <aside class="buybox" aria-label="${t("Buy this item")}">
         <div class="price" style="font-size:1.7rem">${money(p.price)}</div>
-        <p>${t("Arrives {when}", { when: `<b>${deliveryRange()}</b>` })}</p>
+        <p class="muted">${t("You don't pay here. We contact you about payment and delivery.")}</p>
         ${stockHtml(p)}
         ${out ? "" : `<div class="row"><label for="qtyOut" class="muted">${t("Quantity")}</label><div class="qty"><button type="button" data-act="qty" data-d="-1" aria-label="${t("Decrease quantity")}" ${pdp.q <= 1 ? "disabled" : ""}>-</button><output id="qtyOut" aria-live="polite">${num(pdp.q)}</output><button type="button" data-act="qty" data-d="1" aria-label="${t("Increase quantity")}" ${pdp.q >= maxQty(p) ? "disabled" : ""}>+</button></div></div>`}
         <button class="btn brand block" type="button" data-act="addpdp" ${out ? "disabled" : ""}>${out ? t("Currently unavailable") : t("Add to cart")}</button>
         <button class="btn primary block" type="button" data-act="buynow" ${out ? "disabled" : ""}>${t("Buy now")}</button>
         <button class="btn block" type="button" data-act="wish" data-id="${p.id}" aria-pressed="${wished}">${wished ? t("Remove from wish list") : t("Add to wish list")}</button>
-        ${IS_OWNER ? `<button class="btn danger block" type="button" data-act="unsell" data-id="${p.id}">${t("Delete this item")}</button>` : ""}
+        ${IS_OWNER ? `<a class="btn block" href="#/sell?edit=${p.id}">${t("Edit item")}</a><button class="btn danger block" type="button" data-act="unsell" data-id="${p.id}">${t("Delete this item")}</button>` : ""}
       </aside>
     </div>
     ${related.length ? `<section class="sec" aria-labelledby="h-rel"><div class="sec-head"><h2 id="h-rel">${t("More in {name}", { name: esc(catName(p.cat)) })}</h2><a href="#/c/${p.cat}">${t("See all")}</a></div><div class="rail">${related.map(card).join("")}</div></section>` : ""}
@@ -78,8 +77,8 @@ function addFromPdp() {
   return true;
 }
 ACT.addpdp = () => { addFromPdp(); };
-/* Buy now: the item goes in the cart, then checkout opens. A guest is asked to sign in first (the cart is kept). */
-ACT.buynow = () => { if (addFromPdp()) { if (USER) go("/checkout"); else openSignIn({ reason: "buy", next: "/checkout" }); } };
+/* Buy now: the item goes in the cart, then checkout opens */
+ACT.buynow = () => { if (addFromPdp()) go("/checkout"); };
 ACT.jump = (el, e) => { e.preventDefault(); const t = $("#reviews"); if (t) t.scrollIntoView({ behavior: "smooth" }); };
 ACT.pick = el => {
   revStars = Number(el.dataset.n);

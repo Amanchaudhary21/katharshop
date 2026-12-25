@@ -3,26 +3,53 @@
 export class MemoryStore {
   constructor() {
     this.rows = new Map();
+    this.placed = [];
     this.sessions = new Map();
-    this.missed = new Map();
-    this.lastId = 1000;
+    this.counts = new Map();
+    this.lastId = this.lastOrder = 1000;
+    this.changes = 1;
   }
   async setUp() {}
   async count() { return this.rows.size; }
-  async productIds() { return [...this.rows.keys()].sort((a, b) => a - b); }
+  async rev() { return this.changes; }
   async products() {
-    return (await this.productIds()).map(id => {
-      const { photo, ...rest } = structuredClone(this.rows.get(id));
-      return rest;
-    });
+    return [...this.rows.values()].map(({ photo, ...rest }) => structuredClone(rest));
   }
   async photo(id) { return this.rows.has(id) ? this.rows.get(id).photo : null; }
   async insert(p) {
     const id = ++this.lastId;
     this.rows.set(id, structuredClone({ ...p, id }));
+    this.changes++;
     return id;
   }
-  async delete(id) { return this.rows.delete(id); }
+  async update(id, fields) { Object.assign(this.rows.get(id), structuredClone(fields)); this.changes++; }
+  async delete(id) { this.changes++; return this.rows.delete(id); }
+  #show({ key, ...o }) { return structuredClone(o); }
+  async orderByKey(key) { const o = this.placed.find(x => x.key === key); return o ? this.#show(o) : null; }
+  async placeOrder(o) {
+    const same = this.placed.find(x => x.key === o.key);
+    if (same) return this.#show(same);
+    if (o.items.some(l => this.rows.has(l.id) && this.rows.get(l.id).stock < l.q)) return null;
+    for (const l of o.items) if (this.rows.has(l.id)) this.rows.get(l.id).stock -= l.q;
+    const saved = { id: "KS-" + ++this.lastOrder, ...structuredClone(o) };
+    this.placed.unshift(saved);
+    this.changes++;
+    return this.#show(saved);
+  }
+  async orders(limit) { return this.placed.slice(0, limit).map(o => this.#show(o)); }
+  async setOrderStatus(id, status) {
+    const o = this.placed.find(x => x.id === id);
+    if (!o || o.status === "cancelled") return false;
+    if (status === "cancelled") { for (const l of o.items) if (this.rows.has(l.id)) this.rows.get(l.id).stock += l.q; this.changes++; }
+    o.status = status;
+    return true;
+  }
+  async countOrder(ip, now, windowMs) {
+    for (const [k, c] of this.counts) if (c.first < now - windowMs) this.counts.delete(k);
+    const c = this.counts.get(ip) || { count: 0, first: now };
+    this.counts.set(ip, { ...c, count: c.count + 1 });
+    return c.count + 1;
+  }
   async ownerEmailFor(hash, now) {
     const s = this.sessions.get(hash);
     return s && s.expires > now ? s.email : null;
@@ -31,11 +58,4 @@ export class MemoryStore {
     for (const [k, s] of this.sessions) if (s.expires <= now) this.sessions.delete(k);
     this.sessions.set(hash, { email, expires });
   }
-  async misses(ip) { return this.missed.get(ip) || null; }
-  async addMiss(ip, now, lockMs) {
-    for (const [k, m] of this.missed) if (m.first < now - lockMs) this.missed.delete(k);
-    const m = this.missed.get(ip);
-    this.missed.set(ip, m ? { count: m.count + 1, first: m.first } : { count: 1, first: now });
-  }
-  async clearMisses(ip) { this.missed.delete(ip); }
 }

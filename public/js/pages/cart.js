@@ -7,15 +7,13 @@
 const focusFirst = (...sels) => { for (const s of sels) { const el = $(s); if (el && !el.disabled) { el.focus({ preventScroll: true }); return; } } };
 const SANS = "font-family:var(--font-body)";
 
-/* The receipt-style box used on the cart, checkout and payment pages: the items and the total
+/* The receipt-style box used on the cart and checkout pages: the items and the total
    (delivery is free and there are no coupons, so the total is what the items cost).
-   mode: "cart" (go to checkout), "checkout" (continue to payment) or "payment" (place the order). */
+   mode: "cart" (go to checkout) or "checkout" (place the order). */
 function summaryInner(mode) {
   const tot = totals();
-  /* a guest is asked to sign in at this point (the cart is kept) */
-  const cta = mode === "cart" ? (USER ? `<a class="btn primary block" href="#/checkout">${t("Go to checkout")}</a>` : `<button class="btn primary block" type="button" data-act="signin" data-reason="buy" data-next="/checkout">${t("Go to checkout")}</button>`)
-    : mode === "checkout" ? `<button class="btn primary block" type="submit" form="coForm">${t("Continue to payment")}</button>`
-    : `<button class="btn primary block" type="submit" form="payForm">${t("Place order")}</button>`;
+  const cta = mode === "cart" ? `<a class="btn primary block" href="#/checkout">${t("Go to checkout")}</a>`
+    : `<button class="btn primary block" type="submit" form="coForm">${t("Place order")}</button>`;
   return `<h2>${t("Order summary")}</h2>
     <div class="r"><span>${t("Items ({n})", { n: num(tot.count) })}</span><span>${money(tot.sub)}</span></div>
     <div class="r total"><span>${t("Total")}</span><span>${money(tot.total)}</span></div>

@@ -22,7 +22,8 @@ class Statement {
     const results = this.sqlite.prepare(this.sql).all(...this.args).map(r => ({ ...r }));
     return { results, success: true, meta: { changes: 0 } };
   }
-  async run() {
+  async run() { return this.runNow(); }
+  runNow() {
     const r = this.sqlite.prepare(this.sql).run(...this.args);
     return { results: [], success: true, meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } };
   }
@@ -32,12 +33,11 @@ export function openD1() {
   const sqlite = new DatabaseSync(":memory:");
   return {
     prepare: sql => new Statement(sqlite, sql),
-    /* D1 runs a batch as one transaction: all of it, or none of it */
+    /* D1 runs a batch as one transaction: all of it, or none of it, and one batch after the other */
     async batch(statements) {
       sqlite.exec("BEGIN");
       try {
-        const out = [];
-        for (const s of statements) out.push(await s.run());
+        const out = statements.map(s => s.runNow());
         sqlite.exec("COMMIT");
         return out;
       } catch (e) {

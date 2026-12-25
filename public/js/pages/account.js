@@ -17,7 +17,7 @@ function mountAccountMenu() {
       <a href="#/account">${t("Your profile")}</a>
       <a href="#/orders">${t("Your orders")}</a>
       <a href="#/wishlist">${t("Wish list")}</a>
-      ${IS_OWNER ? `<a href="#/sell">${t("Sell an item")}</a>` : ""}
+      ${IS_OWNER ? `<a href="#/customers">${t("Customer orders")}</a><a href="#/sell">${t("Sell an item")}</a>` : ""}
     </nav>
     <button type="button" class="um-out" data-act="signout">${t("Sign out")}</button>
   </div>`);
@@ -42,7 +42,7 @@ function mountAccountMenu() {
 function mountSignInButton() {
   $(".brand-link").insertAdjacentHTML("afterend", `<button class="signin-btn" id="signInBtn" type="button" data-act="signin" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-user"/></svg><span>${t("Sign in")}</span></button>`);
 }
-ACT.signin = el => openSignIn({ reason: el.dataset.reason, next: el.dataset.next });
+ACT.signin = el => openSignIn({ reason: el.dataset.reason });
 ACT.signinclose = () => closeSignIn();
 /* Signing out leaves the store open as a guest. The colour theme stays as it was. */
 ACT.signout = () => {
