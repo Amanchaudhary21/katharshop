@@ -441,16 +441,30 @@ textarea { min-height: 90px; resize: vertical; }
 /* Your own items: real photos, and the "Sell an item" page */
 .art.photo { background: #fff; }
 .art.photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.sell-layout { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); gap: 16px; align-items: start; }
-.sell-layout .panel + .panel { margin-top: 0; }
-.photo-drop { display: grid; place-items: center; aspect-ratio: 1 / 1; border: 2px dashed var(--line); border-radius: 10px; background: var(--surface-2); overflow: hidden; cursor: pointer; text-align: center; }
-.photo-drop:hover { border-color: var(--brand); }
-.sell-layout:has(#sl_photo:focus-visible) .photo-drop { outline: 3px solid var(--focus); outline-offset: 2px; }
-.photo-drop img { width: 100%; height: 100%; object-fit: cover; }
-#photoHint { display: grid; gap: 4px; justify-items: center; padding: 16px; }
-#photoHint svg { width: 40px; height: 40px; fill: none; color: var(--muted); }
-#photoHint[hidden] { display: none; }
-@media (max-width: 720px) { .sell-layout { grid-template-columns: minmax(0, 1fr); } }
+.sell-form { max-width: 640px; margin-inline: auto; gap: 16px; }
+.after-price { font-size: 1.5rem; font-weight: 800; color: var(--good); }
+.media-edit { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; }
+.media-edit[inert] { opacity: .6; }
+.media-tile, .media-add { position: relative; aspect-ratio: 1 / 1; border-radius: 10px; overflow: hidden; background: var(--surface-2); }
+.media-tile img, .media-tile video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.media-tile .tag { position: absolute; inset: auto 0 0; min-height: 26px; padding: 3px 4px; border: 0; background: rgba(0, 0, 0, .65); color: #fff; font-size: .75rem; text-align: center; }
+.media-tile .tag.main { background: var(--tag); color: var(--on-tag); font-weight: 700; }
+.media-tile .x { position: absolute; top: 4px; right: 4px; width: 32px; height: 32px; border: 0; border-radius: 50%; background: rgba(0, 0, 0, .65); color: #fff; font-size: 20px; line-height: 1; }
+.media-add { display: grid; place-content: center; justify-items: center; gap: 2px; padding: 6px; border: 2px dashed var(--line); text-align: center; font-size: .85rem; cursor: pointer; }
+.media-add:hover { border-color: var(--brand); }
+.media-add svg { width: 26px; height: 26px; fill: none; color: var(--muted); }
+.field:has(#sl_photo:focus-visible) [for="sl_photo"], .field:has(#sl_video:focus-visible) [for="sl_video"] { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+/* Product page: many photos and videos */
+.gallery { min-width: 0; }
+.shots { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; border-radius: 10px; overscroll-behavior-x: contain; }
+.shots::-webkit-scrollbar { display: none; }
+.shots .art { flex: 0 0 100%; scroll-snap-align: start; scroll-snap-stop: always; border-radius: 0; }
+.shots video { display: block; width: 100%; height: 100%; object-fit: contain; background: #000; }
+.thumbs { display: flex; flex-wrap: wrap; gap: 8px; }
+.thumbs button { width: 52px; height: 52px; padding: 0; border: 2px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surface-2); }
+.thumbs button[aria-current="true"] { border-color: var(--accent); }
+.thumbs img { display: block; width: 100%; height: 100%; object-fit: cover; }
 
 /* Sign-in pop-up (a <dialog>, see signInHtml in auth.js). The "Sign in" button in the header opens it, and so does
    "Go to checkout" for a guest. On top: a small picture of the bazaar at sunrise (img/bg/bazaar.svg, with the prayer

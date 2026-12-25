@@ -7,7 +7,8 @@
      GET    /api/products/state      {"rev": 12}  goes up at every change (a new product, a new price, a sale);
                                      every shopper checks it and fetches the products again only when it changed
      GET    /api/products/added      {"rev": 12, "products": [...]}  all products (their photos are links, see below)
-     GET    /api/products/{id}/photo the photo itself (a JPG/PNG picture the browser keeps for a year)
+     GET    /api/media/{id}          a photo or video (the browser keeps it for a year)
+     GET    /api/products/{id}/photo the photo of a product from before products had many photos
      POST   /api/orders              a shopper's order: saves it and takes the items out of the stock
 
    Only for the owner (with the token from the sign-in):
@@ -15,12 +16,14 @@
      POST   /api/products            add a product
      PUT    /api/products/{id}       change a product (send only what changed)
      DELETE /api/products/{id}       delete a product
+     PUT    /api/media/{id}/{n}/{count}  part n of a photo or video that has "count" parts of 1 MB (the last one is smaller).
+                                     The Sell page makes up the id, sends all parts, then names the ids in the product's "media".
      GET    /api/orders              the newest orders, with the customers' names, phones and addresses
      POST   /api/orders/{id}/status  {"status": "done"} or {"status": "cancelled"} (the items go back into the stock)
 
    Every answer is JSON. A problem is answered like {"error": "Enter a price above 0."}.
 
-   The photos: a product does not carry the photo itself (a long data: text), only the link "/api/products/1001/photo?v=...". That keeps the list small, so it is fast
+   The photos and videos: a product does not carry them, only their links, like "/api/media/3f2a...". That keeps the list small, so it is fast
    and fits in the free plan (and in the browser's storage). The store's JavaScript puts the server's
    address in front of the link (fromServer in public/js/core/core.js).
 
@@ -28,9 +31,13 @@
    it in plain Node. Where the data is kept is the "store" (d1-store.js: the D1 database).
    ================================================================== */
 import { DEPARTMENTS } from "./departments.js";
+import { PART } from "./media-files.js";
 
 export const MAX_BODY = 2 * 1024 * 1024;       // 2 MB
 export const MAX_PHOTO = 1_500_000;            // a data: address; the Sell page shrinks photos to 600 px (about 100 KB)
+export const MAX_PHOTOS = 10, MAX_VIDEOS = 2;  // of one product
+export const MAX_PARTS = 50;                   // a video can have 50 MB
+const MEDIA_TYPE = /^(image\/(jpeg|png|webp|gif)|video\/(mp4|webm))$/;
 export const ORDERS_PER_HOUR = 20;             // from one internet address, so nobody can empty the shop with false orders
 export const HOUR_MS = 60 * 60 * 1000;
 export const SESSION_MS = 30 * 24 * 60 * 60 * 1000; // the owner stays connected for 30 days
@@ -101,6 +108,7 @@ const round4 = n => Math.round(n * 10000) / 10000;
 
 /** A product as the store's JavaScript wants it (see fromServer() in public/js/core/core.js) */
 export function toJson(p, now = Date.now()) {
+  const media = (p.media || []).map(m => ({ id: m.id, type: m.type.startsWith("video/") ? "video" : "photo", src: "/api/media/" + m.id }));
   return {
     id: p.id,
     cat: p.cat,
@@ -116,7 +124,8 @@ export function toJson(p, now = Date.now()) {
     specs: p.specs,
     kw: p.kw,
     age: 1 + Math.max(0, Math.floor((now - p.created) / DAY_MS)), // days since it was added
-    photo: `/api/products/${p.id}/photo?v=${p.photoV}`,          // a link; "v" changes when the photo does
+    photo: media.length ? media[0].src : `/api/products/${p.id}/photo?v=${p.photoV}`, // the main photo
+    media,
     created: new Date(p.created).toISOString()
   };
 }
@@ -169,12 +178,14 @@ async function route(request, cfg, store, now, cors, googleKeys) {
   else if (method === "GET" && path === "/api/products/state") handler = async () => reply(200, { rev: await store.rev() }, cors);
   else if (method === "GET" && path === "/api/products/added") handler = () => listProducts(store, now, cors);
   else if (method === "GET" && (m = /^\/api\/products\/(\d{1,15})\/photo$/.exec(path))) handler = () => sendPhoto(Number(m[1]), store, cors);
+  else if (method === "GET" && (m = /^\/api\/media\/([0-9a-f]{32})$/.exec(path))) handler = () => sendMedia(m[1], request, store, cors);
   else if (method === "POST" && path === "/api/orders") handler = () => placeOrder(request, store, now, cors);
   else if (method === "POST" && path === "/api/owner/google") handler = () => ownerSignIn(request, cfg, store, now, cors, googleKeys);
   /* from here on only the owner */
   else if (method === "POST" && path === "/api/products") handler = () => addProduct(request, cfg, store, now, cors);
   else if (method === "PUT" && (m = /^\/api\/products\/([^/]+)$/.exec(path))) handler = () => changeProduct(m[1], request, cfg, store, now, cors);
   else if (method === "DELETE" && (m = /^\/api\/products\/([^/]+)$/.exec(path))) handler = () => removeProduct(m[1], request, cfg, store, now, cors);
+  else if (method === "PUT" && (m = /^\/api\/media\/([0-9a-f]{32})\/(\d{1,3})\/(\d{1,3})$/.exec(path))) handler = () => saveMediaPart(m[1], Number(m[2]), Number(m[3]), request, cfg, store, now, cors);
   else if (method === "GET" && path === "/api/orders") handler = () => listOrders(request, cfg, store, now, cors);
   else if (method === "POST" && (m = /^\/api\/orders\/(KS-\d{1,12})\/status$/.exec(path))) handler = () => setOrderStatus(m[1], request, cfg, store, now, cors);
   if (!handler) throw new ApiError(404, "Not found");
@@ -248,7 +259,7 @@ async function listProducts(store, now, cors) {
 }
 
 /** Checks a product's fields. b = what the Sell page sent; all of them for a new product, only the changed ones for an old one. */
-function readProduct(b) {
+async function readProduct(b, store) {
   const out = {};
   if ("title" in b) {
     out.title = text(b.title);
@@ -267,7 +278,11 @@ function readProduct(b) {
     out.stock = number(b.stock);
     if (!(Number.isInteger(out.stock) && out.stock >= 0 && out.stock <= 1_000_000)) throw new ApiError(400, "Enter a stock of 0 or more.");
   }
-  if ("photo" in b) {
+  if ("media" in b) {
+    out.media = await readMedia(b.media, store);
+    out.photo = "";
+  } else if ("photo" in b) { // one photo inside the request: how a store page from before "media" sends it
+    out.media = [];
     out.photo = typeof b.photo === "string" ? b.photo : "";
     if (!PHOTO_TYPE.test(out.photo) || out.photo.length > MAX_PHOTO || !isBase64(out.photo.slice(out.photo.indexOf(",") + 1)))
       throw new ApiError(400, "Add a photo (JPG or PNG, up to about 1 MB).");
@@ -279,6 +294,24 @@ function readProduct(b) {
   }
   return out;
 }
+/** The ids of the photos and videos the Sell page has just sent -> [{id, type}], photos first (the first one is the main photo) */
+async function readMedia(ids, store) {
+  if (!Array.isArray(ids) || ids.length > MAX_PHOTOS + MAX_VIDEOS || new Set(ids).size !== ids.length || !ids.every(id => /^[0-9a-f]{32}$/.test(id))) throw new ApiError(400, "Bad photos.");
+  const files = await Promise.all(ids.map(async id => ({ id, type: ((await store.files.info(id)) || {}).type })));
+  if (files.some(f => !f.type)) throw new ApiError(400, "A photo or video did not arrive. Try again.");
+  const isVideo = f => f.type.startsWith("video/"), videos = files.filter(isVideo), photos = files.filter(f => !isVideo(f));
+  if (!photos.length) throw new ApiError(400, "Add a photo.");
+  if (photos.length > MAX_PHOTOS || videos.length > MAX_VIDEOS) throw new ApiError(400, `Up to ${MAX_PHOTOS} photos and ${MAX_VIDEOS} videos.`);
+  return [...photos, ...videos];
+}
+/** Deletes photos and videos no product uses any more. A problem here must not stop the owner's work: next time again. */
+async function cleanMedia(store, now) {
+  try {
+    await store.files.clean((await store.products()).flatMap(p => p.media.map(m => m.id)), now - DAY_MS);
+  } catch (e) {
+    console.error("clean:", e);
+  }
+}
 /** 0 = no old price; otherwise it must be higher than the price */
 function checkOldPrice({ price, was }) {
   if (was !== 0 && !(was > price && was <= 1_000_000)) throw new ApiError(400, "The old price must be higher than the price.");
@@ -288,25 +321,27 @@ function checkOldPrice({ price, was }) {
 async function addProduct(request, cfg, store, now, cors) {
   await requireOwner(request, cfg, store, now);
   const b = await readBody(request);
-  const fields = readProduct({ title: "", cat: "", price: 0, was: 0, stock: null, photo: "", bullets: [], ...b });
+  const fields = await readProduct({ title: "", cat: "", price: 0, was: 0, stock: null, photo: "", bullets: [], ...b }, store);
   checkOldPrice(fields);
   const product = {
     art: "box", rating: 0, n: 0, colors: [{ name: "Default", hex: "#8A9BA8" }],
     specs: [["Seller", text(b.seller).slice(0, 60) || "Katharshop"]], kw: "", created: now, photoV: now, ...fields
   };
   const id = await store.insert(product); // a new number after the highest one ever used (owner products start at 1001)
+  await cleanMedia(store, now);
   return reply(201, toJson({ ...product, id }, now), cors);
 }
 
 /** "Save changes" on the Sell page */
 async function changeProduct(idText, request, cfg, store, now, cors) {
   await requireOwner(request, cfg, store, now);
-  const id = productId(idText), fields = readProduct(await readBody(request));
+  const id = productId(idText), fields = await readProduct(await readBody(request), store);
   const old = (await store.products()).find(p => p.id === id);
   if (!old) throw new ApiError(404, "No product " + id);
   checkOldPrice({ ...old, ...fields });
   if (fields.photo) fields.photoV = Math.max(now, old.photoV + 1);
   if (Object.keys(fields).length) await store.update(id, fields);
+  if (fields.media) await cleanMedia(store, now);
   return reply(200, toJson((await store.products()).find(p => p.id === id) || { ...old, ...fields }, now), cors);
 }
 function productId(idText) {
@@ -342,10 +377,70 @@ async function sendPhoto(id, store, cors) {
   });
 }
 
+/* ---------- photos and videos ---------- */
+
+/** One part of a photo or video from the Sell page. In parts, a slow phone can send a big video too, and show how far it is. */
+async function saveMediaPart(id, n, count, request, cfg, store, now, cors) {
+  await requireOwner(request, cfg, store, now);
+  const type = request.headers.get("Content-Type") || "";
+  if (!MEDIA_TYPE.test(type)) throw new ApiError(400, "Only photos (JPG, PNG) and videos (MP4).");
+  if (count > (type.startsWith("video/") ? MAX_PARTS : 2) || Number(request.headers.get("Content-Length") || 0) > PART) throw new ApiError(413, "That is too big.");
+  const data = await request.arrayBuffer();
+  if (n >= count || !data.byteLength || data.byteLength > PART || (n < count - 1 && data.byteLength !== PART)) throw new ApiError(400, "Bad part.");
+  await store.files.save(id, n, count, type, data, now);
+  return reply(200, { saved: n }, cors);
+}
+
+/** A photo or video. Videos are asked for in pieces ("Range: bytes=0-1"): iPhones play nothing without that. */
+async function sendMedia(id, request, store, cors) {
+  const [, from, to] = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get("Range") || "") || [];
+  const ranged = Boolean(from || to);
+  let n = Math.floor((Number(from) || 0) / PART);
+  let part = await store.files.read(id, n);
+  if (!part) throw new ApiError(404, "No such photo or video");
+  const { type, size } = part;
+  const start = from || !ranged ? Number(from || 0) : Math.max(0, size - Number(to)); // "-500" = the last 500 bytes
+  const end = from && to ? Math.min(Number(to), size - 1) : size - 1;
+  if (start > end) return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${size}`, ...cors } });
+
+  let at = start;
+  const next = async () => { // the bytes from "at" to the end of their part
+    const k = Math.floor(at / PART);
+    if (k !== n) { n = k; part = await store.files.read(id, n); }
+    const bytes = new Uint8Array(part.data).subarray(at - n * PART, end + 1 - n * PART);
+    at += bytes.length;
+    return bytes;
+  };
+  const length = end - start + 1;
+  let body = await next();
+  if (at <= end) { // more than one part: one after the other, so the server never holds a whole video
+    const first = body;
+    const parts = new ReadableStream({
+      start(c) { c.enqueue(first); },
+      async pull(c) { if (at > end) c.close(); else c.enqueue(await next()); }
+    });
+    body = globalThis.FixedLengthStream ? parts.pipeThrough(new FixedLengthStream(length)) : parts;
+  }
+  return new Response(body, {
+    status: ranged ? 206 : 200,
+    headers: {
+      "Content-Type": type,
+      "Content-Length": String(length),
+      "Accept-Ranges": "bytes",
+      ...(ranged ? { "Content-Range": `bytes ${start}-${end}/${size}` } : {}),
+      "Cache-Control": "public, max-age=31536000, immutable",
+      "X-Content-Type-Options": "nosniff",
+      "Cross-Origin-Resource-Policy": "cross-origin",
+      ...cors
+    }
+  });
+}
+
 async function removeProduct(idText, request, cfg, store, now, cors) {
   await requireOwner(request, cfg, store, now);
   const id = productId(idText);
   if (!(await store.delete(id))) throw new ApiError(404, "No product " + id);
+  await cleanMedia(store, now);
   return reply(200, { deleted: id }, cors);
 }
 

@@ -86,6 +86,7 @@ katharshop/
 │   │   ├── worker.js        Cloudflare starts here: sends /api calls to api.js, and shows a small "it works" page
 │   │   ├── api.js           the shop API at /api: owner sign-in, products, photos, orders
 │   │   ├── live.js          tells every open store at once when something changed
+│   │   ├── media.js         where the photos and videos are kept (with media-files.js)
 │   │   ├── d1-store.js      the D1 database (plain SQL): the tables and every query
 │   │   └── departments.js   the department list, copied from public/js/core/data.js (made by itself, don't edit)
 │   ├── scripts/
@@ -225,9 +226,9 @@ and on `http://localhost:8080` are separate.
 
 ## Adding, changing and deleting your items
 
-Click the **+** button in the header to sell an item: choose a photo, add a name and price, and save.
+Click the **+** button in the header to sell an item: choose up to 10 photos and 2 videos (50 MB each), add a name and price, and save.
 Every item has an **Edit item** and a red **Delete item** button. Only you see these buttons.
-For a discount, type the higher old price too: shoppers see it crossed out.
+For a discount, type the percent: the form shows the new price, and shoppers see the old one crossed out.
 
 **Where is it saved?** The note at the top of the Sell page always says:
 
@@ -275,6 +276,7 @@ then put the address in `data.js` as above. `https://your-server-address/api/hea
 (the list is at the top of that file); `d1-store.js` keeps the data in small tables (`products`, `orders`,
 `owner_sessions`, `order_counts`, `counters`; made by themselves). The product list carries each photo as a link and not as
 a long text, so the list stays small and fast. A photo is kept by the visitor's browser for a year.
+The photos and videos are kept in a Durable Object (5 GB free), and deleted when no product uses them any more.
 
 **Who may do what.** There is no password: the owner signs in with Google, the server checks Google's signature on
 that sign-in and that the email is the owner's (`OWNER_EMAILS` in `wrangler.jsonc`), and gives a key for 30 days

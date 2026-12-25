@@ -6,7 +6,8 @@
 
      products        every product in the shop: the ones the owner adds on the Sell page.
                      "created" = when it was added (milliseconds since 1970, UTC).
-                     The photo is kept as the data: text the Sell page makes (about 130 KB).
+                     "media" = its photos and videos: [{"id", "type"}]; the files themselves are in media-files.js.
+                     "photo" = the one photo of products from before that, as a data: text (otherwise empty).
                      "photoV" = when the photo was last changed (it is in the photo's link).
      orders          what shoppers ordered: name, phone, address, the items (with the price they had) and the status
      owner_sessions  the owner's sign-ins (a hash of the token -> email, and when it ends)
@@ -36,7 +37,8 @@ const SCHEMA = [
      specs TEXT NOT NULL,
      photo TEXT NOT NULL,
      created INTEGER NOT NULL,
-     photoV INTEGER NOT NULL DEFAULT 0
+     photoV INTEGER NOT NULL DEFAULT 0,
+     media TEXT NOT NULL DEFAULT '[]'
    )`,
   `CREATE TABLE IF NOT EXISTS orders (
      id TEXT PRIMARY KEY,
@@ -67,13 +69,13 @@ const SCHEMA = [
 ];
 
 /** every column except the photo: the lists don't carry photos */
-const COLUMNS = "id, cat, art, title, price, was, rating, n, stock, kw, colors, bullets, specs, created, photoV";
+const COLUMNS = "id, cat, art, title, price, was, rating, n, stock, kw, colors, bullets, specs, created, photoV, media";
 
 /** One row of the products table -> a product (the JSON columns are texts in the table) */
 const product = r => ({
   id: r.id, cat: r.cat, art: r.art, title: r.title, price: r.price, was: r.was, rating: r.rating, n: r.n,
   stock: r.stock, colors: JSON.parse(r.colors), bullets: JSON.parse(r.bullets), specs: JSON.parse(r.specs),
-  kw: r.kw, created: r.created, photoV: r.photoV
+  kw: r.kw, created: r.created, photoV: r.photoV, media: JSON.parse(r.media)
 });
 const order = r => ({ id: r.id, created: r.created, status: r.status, to: JSON.parse(r.customer), items: JSON.parse(r.items) });
 const NEXT_REV = "UPDATE counters SET value = value + 1 WHERE name = 'rev'";
@@ -82,19 +84,28 @@ const NEXT_REV = "UPDATE counters SET value = value + 1 WHERE name = 'rev'";
 const ready = new WeakMap();
 
 export class D1Store {
-  /** @param db the D1 database (env.DB in the Worker) */
-  constructor(db) {
+  /** @param db the D1 database (env.DB in the Worker)
+      @param files the photos and videos (env.MEDIA in the Worker) */
+  constructor(db, files) {
     this.db = db;
+    this.files = files;
   }
 
   /** Makes the tables if they are not there yet */
   setUp() {
     if (!ready.has(this.db)) {
-      const done = this.db.batch(SCHEMA.map(sql => this.db.prepare(sql)));
+      const done = this.db.batch(SCHEMA.map(sql => this.db.prepare(sql))).then(() => this.addMediaColumn());
       ready.set(this.db, done);
       done.catch(() => ready.delete(this.db)); // failed (D1 busy?): try again at the next request
     }
     return ready.get(this.db);
+  }
+
+  /** a products table from before there were many photos gets the "media" column */
+  async addMediaColumn() {
+    const { results } = await this.db.prepare("PRAGMA table_info(products)").all();
+    if (results.some(c => c.name === "media")) return;
+    await this.db.prepare("ALTER TABLE products ADD COLUMN media TEXT NOT NULL DEFAULT '[]'").run();
   }
 
   async count() {
@@ -129,10 +140,10 @@ export class D1Store {
     const id = await this.next("last_id");
     await this.db.batch([
       this.db.prepare(
-        "INSERT INTO products (id, cat, art, title, price, was, rating, n, stock, kw, colors, bullets, specs, photo, created, photoV) "
-        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        "INSERT INTO products (id, cat, art, title, price, was, rating, n, stock, kw, colors, bullets, specs, photo, created, photoV, media) "
+        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .bind(id, p.cat, p.art, p.title, p.price, p.was, p.rating, p.n, p.stock, p.kw,
-          JSON.stringify(p.colors), JSON.stringify(p.bullets), JSON.stringify(p.specs), p.photo, p.created, p.photoV),
+          JSON.stringify(p.colors), JSON.stringify(p.bullets), JSON.stringify(p.specs), p.photo, p.created, p.photoV, JSON.stringify(p.media || [])),
       this.db.prepare(NEXT_REV)
     ]);
     return id;
@@ -140,10 +151,10 @@ export class D1Store {
 
   /** changes some fields of a product */
   async update(id, fields) {
-    const names = ["cat", "title", "price", "was", "stock", "bullets", "photo", "photoV"].filter(k => k in fields);
+    const names = ["cat", "title", "price", "was", "stock", "bullets", "photo", "photoV", "media"].filter(k => k in fields);
     await this.db.batch([
       this.db.prepare(`UPDATE products SET ${names.map(k => k + " = ?").join(", ")} WHERE id = ?`)
-        .bind(...names.map(k => (k === "bullets" ? JSON.stringify(fields[k]) : fields[k])), id),
+        .bind(...names.map(k => (k === "bullets" || k === "media" ? JSON.stringify(fields[k]) : fields[k])), id),
       this.db.prepare(NEXT_REV)
     ]);
   }

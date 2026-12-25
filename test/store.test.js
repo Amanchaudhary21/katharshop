@@ -863,12 +863,13 @@ test("editing: the form opens filled in, and only what changed is sent (the phot
   assert.match(html, /id="sl_price"[^>]*value="1000"/);
   assert.match(html, /id="sl_stock"[^>]*value="7"/);
   assert.match(html, />One\nTwo<\/textarea>/);
-  await sell(s, { title: "New name", price: "800", was: "1000", stock: "7", cat: "home", about: "One" });
+  await sell(s, { title: "New name", price: "1000", off: "20", stock: "7", cat: "home", about: "One" });
   assert.deepEqual(s.asked[0], ["PUT", "/products/1001", { cat: "home", title: "New name", price: rs(800), was: rs(1000), bullets: ["One"] }, "Bearer t0ken"]);
   assert.deepEqual(plain(s.run("[PM.get(1001).title, PM.get(1001).price, PM.get(1001).was, P.length]")), ["New name", 800, 1000, 1]);
   s.run("VIEWS.sell({ edit: 1001 })");
   await sell(s, { stock: "3" });
   assert.equal(s.asked[1][2].stock, 3);
+  assert.deepEqual([s.asked[1][2].price, s.asked[1][2].was], [rs(800), rs(1000)], "the discount stays");
 });
 
 test("the customer orders page: who, where, what, a WhatsApp link to the customer, and the buttons", async () => {
@@ -888,8 +889,39 @@ test("the customer orders page: who, where, what, a WhatsApp link to the custome
   assert.deepEqual(s.asked[1].slice(0, 3), ["POST", "/orders/KS-1002/status", { status: "done" }]);
 });
 
+test("a price that is not a round percent does not move when something else is edited", () => {
+  const s = ownerShop(() => [200, {}], [saved(1001, rs(1999), { was: 0, usdWas: rs(2500) })]);
+  assert.match(s.run("VIEWS.sell({ edit: 1001 }).html"), /id="sl_off"[^>]*value="20"/);
+  s.el("#sl_price").value = "2500"; s.el("#sl_off").value = "20";
+  assert.equal(s.run("salePrice()"), 1999);
+  s.el("#sl_off").value = "30";
+  assert.equal(s.run("salePrice()"), 1750);
+});
+
+test("the form: one column with everything in order; the photos can be taken away and another made the main one", () => {
+  const media = [1, 2, 3].map(n => ({ id: "m" + n, type: n === 3 ? "video" : "photo", src: WORKER + "/api/media/m" + n }));
+  const s = ownerShop(() => [200, {}], [saved(1001, 5, { media })]);
+  const html = s.run("VIEWS.sell({ edit: 1001 }).html");
+  const order = ["mediaEdit", "sl_title", "sl_price", "sl_off", "sl_after", "sl_stock", "sl_cat", "sl_about"].map(id => html.indexOf(`id="${id}"`));
+  assert.ok(order.every((at, i) => at > (i ? order[i - 1] : 0)), order.join());
+  assert.doesNotMatch(html, /Old price/);
+  s.run("ACT.mediamain({ dataset: { n: 1 } })");
+  assert.deepEqual(plain(s.run("sellMedia.map(m => m.id)")), ["m2", "m1", "m3"]);
+  s.run("ACT.mediadel({ dataset: { n: 1 } })");
+  assert.deepEqual(plain(s.run("sellMedia.map(m => m.id)")), ["m2", "m3"]);
+  assert.equal(s.run("PM.get(1001).media.length"), 3, "nothing changes in the shop before saving");
+  const page = s.run("VIEWS.product({ id: 1001 }).html");
+  assert.equal((page.match(/data-act="shot"/g) || []).length, 3);
+  assert.match(page, /<video src="[^"]*m3#t=0\.1" controls playsinline/);
+});
+
 test("Sell form rules", () => {
-  const R = openStore({ email: OWNER }).run("SELL_RULES");
+  const s = openStore({ email: OWNER }), R = s.run("SELL_RULES");
+  s.el("#sl_price").value = "100";
+  assert.equal(R.off(""), true);
+  assert.equal(R.off("15"), true);
+  for (const bad of ["-1", "100", "2.5"]) assert.notEqual(R.off(bad), true, bad);
+  assert.notEqual(R.title("माटोको भाँडा"), true, "the name is written in English letters");
   assert.notEqual(R.title("ab"), true);
   assert.equal(R.title("Clay vase"), true);
   assert.notEqual(R.price("0"), true);

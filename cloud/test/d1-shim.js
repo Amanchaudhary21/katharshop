@@ -1,6 +1,8 @@
 /* A stand-in for Cloudflare's D1 database, made of Node's built-in SQLite (node:sqlite).
    D1 is SQLite too, so d1-store.js's real SQL runs here in the tests. Only for the tests.
    It copies the small part of D1's API that d1-store.js uses: prepare().bind().first()/all()/run(), batch(). */
+import { MediaFiles } from "../src/media-files.js";
+
 let DatabaseSync = null;
 try {
   ({ DatabaseSync } = await import("node:sqlite"));
@@ -46,4 +48,10 @@ export function openD1() {
       }
     }
   };
+}
+
+/* the photos and videos (src/media-files.js) on Node's SQLite */
+export function openFiles() {
+  const sqlite = new DatabaseSync(":memory:");
+  return new MediaFiles((sql, ...values) => sqlite.prepare(sql).all(...values.map(v => (v instanceof ArrayBuffer ? new Uint8Array(v) : v))));
 }

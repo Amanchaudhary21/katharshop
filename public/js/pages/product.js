@@ -5,7 +5,7 @@
 
 /* ---------- Product page ---------- */
 const FORM = {};
-let pdp = { id: 0, q: 1 }, revStars = 0;
+let pdp = { id: 0, q: 1, shot: 0 }, revStars = 0;
 const stockHtml = p => (p.stock < 1 ? `<p class="stock-out">${t("Currently unavailable")}</p>` : p.stock <= 5 ? `<p class="stock-low">${t("Only {n} left in stock. Order soon.", { n: num(p.stock) })}</p>` : `<p class="stock-ok">${t("{n} left in stock", { n: num(p.stock) })}</p>`);
 const notFound = () => ({ html: emptyState(t("We could not find that page"), t("The product may have moved, or the link is old."), "#/", t("Back to the shop")) });
 
@@ -29,7 +29,7 @@ function reviewForm() {
 VIEWS.product = r => {
   const p = PM.get(r.id);
   if (!p) return notFound();
-  if (pdp.id !== p.id) pdp = { id: p.id, q: 1 };
+  if (pdp.id !== p.id) pdp = { id: p.id, q: 1, shot: 0 };
   revStars = 0;
   addRecent(p.id);
   const out = p.stock < 1, wished = state.wish.includes(p.id), d = disc(p);
@@ -38,7 +38,7 @@ VIEWS.product = r => {
   return {
     html: `<p class="crumbs"><a href="#/">${t("Home")}</a> / <a href="#/c/${p.cat}">${esc(catName(p.cat))}</a></p>
     <div class="pdp">
-      <div class="gallery">${art(p, true)}</div>
+      <div class="gallery">${gallery(p)}</div>
       <div class="pdp-info">
         <h1>${esc(p.title)}</h1>
         ${p.n ? `<div class="rate">${stars(p.rating)}<b>${num(p.rating, 1)}</b><a href="#reviews" data-act="jump">${t("{n} ratings", { n: num(p.n) })}</a></div>` : ""}
@@ -59,9 +59,35 @@ VIEWS.product = r => {
     </div>
     ${related.length ? `<section class="sec" aria-labelledby="h-rel"><div class="sec-head"><h2 id="h-rel">${t("More in {name}", { name: esc(catName(p.cat)) })}</h2><a href="#/c/${p.cat}">${t("See all")}</a></div><div class="rail">${related.map(card).join("")}</div></section>` : ""}
     ${reviewsHtml(p)}
-    ${recent.length ? `<section class="sec" aria-labelledby="h-rec2"><div class="sec-head"><h2 id="h-rec2">${t("Recently viewed")}</h2></div><div class="rail">${recent.map(card).join("")}</div></section>` : ""}`
+    ${recent.length ? `<section class="sec" aria-labelledby="h-rec2"><div class="sec-head"><h2 id="h-rec2">${t("Recently viewed")}</h2></div><div class="rail">${recent.map(card).join("")}</div></section>` : ""}`,
+    mount: mountGallery
   };
 };
+
+/* The photos and videos: swipe sideways, or press a small one below */
+function gallery(p) {
+  const all = mediaOf(p);
+  if (all.length < 2) return art(p, true);
+  const name = i => t("Photo or video {n} of {all}", { n: num(i + 1), all: num(all.length) });
+  return `<div class="shots" id="shots" tabindex="0" role="group" aria-label="${t("Photos and videos")}">${all.map((m, i) => (m.type === "video"
+      ? `<span class="art photo"><video src="${esc(m.src)}#t=0.1" controls playsinline preload="metadata" aria-label="${name(i)}"></video></span>`
+      : `<span class="art photo"><img src="${esc(m.src)}" alt="${i ? name(i) : esc(p.title)}" ${i ? 'loading="lazy"' : ""}></span>`)).join("")}</div>
+    <div class="thumbs">${all.map((m, i) => `<button type="button" data-act="shot" data-n="${i}" aria-label="${name(i)}">${m.type === "video" ? `<span aria-hidden="true">▶</span>` : `<img src="${esc(m.src)}" alt="" loading="lazy">`}</button>`).join("")}</div>`;
+}
+function mountGallery() {
+  const row = $("#shots");
+  if (!row) return;
+  const mark = () => $$(".thumbs button").forEach((b, i) => b.setAttribute("aria-current", String(i === pdp.shot)));
+  row.scrollLeft = pdp.shot * row.clientWidth; // the page was drawn again (new stock, wish list): stay at the same photo
+  mark();
+  row.addEventListener("scroll", () => {
+    const n = Math.round(row.scrollLeft / row.clientWidth);
+    if (n === pdp.shot) return;
+    pdp.shot = n; mark();
+    $$("video", row).forEach(v => v.pause());
+  }, { passive: true });
+}
+ACT.shot = el => { const row = $("#shots"); row.scrollTo({ left: Number(el.dataset.n) * row.clientWidth, behavior: "smooth" }); };
 ACT.qty = el => {
   const p = PM.get(pdp.id);
   pdp.q = Math.max(1, Math.min(maxQty(p), pdp.q + Number(el.dataset.d)));

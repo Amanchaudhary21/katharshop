@@ -143,11 +143,13 @@ async function api(path, opts = {}) {
   return res.json();
 }
 /* A product the owner added, as the server sends it (toJson in cloud/src/api.js).
-   The photo is a link on the server, like "/api/products/1001/photo?v=...". */
+   The photos and videos are links on the server, like "/api/media/3f2a...". photo = the main one. */
 const photoSrc = photo => (photo && photo.startsWith("/") ? API_URL + photo : photo);
 const fromServer = j => inShopCurrency(Object.assign(
   mk(j.id, j.cat, j.art || "box", j.title, j.price, j.was, j.rating, j.n, j.stock, j.colors, j.bullets, j.specs, j.kw, j.age),
-  { photo: photoSrc(j.photo), mine: true, created: j.created, usd: j.price, usdWas: j.was || 0 })); // the server's prices are in US dollars
+  { photo: photoSrc(j.photo), media: (j.media || []).map(m => ({ ...m, src: photoSrc(m.src) })), mine: true, created: j.created, usd: j.price, usdWas: j.was || 0 })); // the server's prices are in US dollars
+/* all photos and videos of a product; one from before there could be many has only its photo */
+const mediaOf = p => (p.media && p.media.length ? p.media : [{ type: "photo", src: p.photo }]);
 /* Keep a copy of the server's products, so they show straight away on the next visit */
 let shopRev = (() => { try { return localStorage.getItem("bz:srvAdded") ? Number(localStorage.getItem("bz:srvRev")) || 0 : 0; } catch (e) { return 0; } })();
 const saveSrvAdded = () => {
@@ -179,7 +181,8 @@ function showNews(news) {
   if (route.name === "customers") { loadOrders(); return; } // the owner sees a new order at once
   const typing = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
   const halfFilled = $$("#main form input, #main form textarea").some(el => el.value !== el.defaultValue);
-  if (!typing && !halfFilled && route.name !== "sell") rerender(); // don't wipe a half-filled form
+  const watching = $$("#main video").some(v => !v.paused);
+  if (!typing && !halfFilled && !watching && route.name !== "sell") rerender(); // don't wipe a half-filled form or stop a video
 }
 
 /* The open line to the server (cloud/src/live.js): it sends every change at once, so nobody has to reload.
@@ -258,6 +261,7 @@ function parse(path) {
   return { name: "home" };
 }
 function show(path, focus) {
+  if (path !== current) pdp.shot = 0; // a product opened anew starts at its main photo
   current = path; route = parse(path);
   timers.splice(0).forEach(t => clearInterval(t));
   const view = (VIEWS[route.name] || VIEWS.home)(route);

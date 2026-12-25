@@ -3,11 +3,12 @@
    Run:  npm test   (in the cloud folder, or in the main folder) */
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { handleApi, toJson, MAX_PHOTO, HOUR_MS, ORDERS_PER_HOUR, SESSION_MS } from "../src/api.js";
+import { PART } from "../src/media-files.js";
+import { handleApi, toJson, MAX_PHOTO, MAX_PARTS, HOUR_MS, ORDERS_PER_HOUR, SESSION_MS } from "../src/api.js";
 import { D1Store } from "../src/d1-store.js";
 import { DEPARTMENTS } from "../src/departments.js";
 import { MemoryStore } from "./memory-store.js";
-import { openD1, sqliteAvailable } from "./d1-shim.js";
+import { openD1, openFiles, sqliteAvailable } from "./d1-shim.js";
 
 const ORIGIN = "https://amanchaudhary21.github.io";
 const OWNER = "amanecdy@gmail.com";
@@ -47,8 +48,8 @@ function app(store, env = { GOOGLE_CLIENT_ID: CLIENT }) {
 }
 
 /* ---- the same tests for both kinds of store ---- */
-const stores = [["memory", () => new MemoryStore()]];
-if (sqliteAvailable) stores.push(["D1 (SQL on SQLite)", () => new D1Store(openD1())]);
+const stores = [["memory", () => Object.assign(new MemoryStore(), { files: sqliteAvailable && openFiles() })]];
+if (sqliteAvailable) stores.push(["D1 (SQL on SQLite)", () => new D1Store(openD1(), openFiles())]);
 else console.warn("(Node has no node:sqlite: the SQL tests are skipped. Use Node 22.13 or newer.)");
 
 for (const [name, makeStore] of stores) {
@@ -146,9 +147,9 @@ for (const [name, makeStore] of stores) {
         assert.deepEqual(r.data, {
           id: 1001, cat: "home", art: "box", title: "Clay vase", price: 6.6409, was: 0, rating: 0, n: 0, stock: 4,
           colors: [{ name: "Default", hex: "#8A9BA8" }], bullets: ["Handmade", "Two"], specs: [["Seller", "Aman"]], kw: "", age: 1,
-          photo: `/api/products/1001/photo?v=${time.now}`, created: new Date(time.now).toISOString()
+          photo: `/api/products/1001/photo?v=${time.now}`, media: [], created: new Date(time.now).toISOString()
         });
-        assert.deepEqual(Object.keys(r.data), ["id", "cat", "art", "title", "price", "was", "rating", "n", "stock", "colors", "bullets", "specs", "kw", "age", "photo", "created"]);
+        assert.deepEqual(Object.keys(r.data), ["id", "cat", "art", "title", "price", "was", "rating", "n", "stock", "colors", "bullets", "specs", "kw", "age", "photo", "media", "created"]);
         assert.deepEqual(await ids(), [1001]);
         const list = await products();
         assert.deepEqual(list, [r.data]);
@@ -415,6 +416,88 @@ for (const [name, makeStore] of stores) {
       });
     });
 
+    if (sqliteAvailable) describe("many photos and videos", () => {
+      const ID = n => String(n).padStart(32, "a");
+      async function shop() {
+        const a = app(makeStore()), token = await a.signIn();
+        const put = (path, raw, type = "image/jpeg", t = token) => a.call("PUT", "/api/media/" + path, { token: t, raw, headers: { "Content-Type": type } });
+        const add = media => a.call("POST", "/api/products", { token, body: { ...GOOD, photo: undefined, media } });
+        return { ...a, token, put, add };
+      }
+
+      test("a product with 10 photos and 2 videos: photos first, links in the list, the bytes come back", async () => {
+        const { call, put, add, products } = await shop();
+        for (let i = 1; i <= 12; i++) assert.equal((await put(`${ID(i)}/0/1`, Buffer.from("file " + i), i <= 2 ? "video/mp4" : "image/jpeg")).status, 200);
+        const r = await add([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(ID));
+        assert.equal(r.status, 201, JSON.stringify(r.data));
+        assert.deepEqual(r.data.media.map(m => m.id), [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2].map(ID));
+        assert.deepEqual(r.data.media.at(-1), { id: ID(2), type: "video", src: "/api/media/" + ID(2) });
+        assert.equal(r.data.photo, "/api/media/" + ID(3), "the first photo is the main one");
+        assert.deepEqual(await products(), [r.data]);
+        const got = await call("GET", r.data.photo);
+        assert.equal(Buffer.from(got.data).toString(), "file 3");
+        assert.equal(got.headers.get("Content-Type"), "image/jpeg");
+        assert.match(got.headers.get("Cache-Control"), /immutable/);
+      });
+
+      test("a video in three parts, whole and in pieces like an iPhone asks", async () => {
+        const { call, put } = await shop();
+        const video = Buffer.alloc(2 * PART + 1000);
+        for (let i = 0; i < video.length; i += 997) video[i] = i % 251;
+        const part = n => video.subarray(n * PART, (n + 1) * PART), url = "/api/media/" + ID(1);
+        for (const n of [2, 0]) await put(`${ID(1)}/${n}/3`, part(n), "video/mp4");
+        assert.equal((await call("GET", url)).status, 404, "one part is missing");
+        await put(`${ID(1)}/1/3`, part(1), "video/mp4");
+        const all = await call("GET", url);
+        assert.equal(all.status, 200);
+        assert.equal(all.headers.get("Accept-Ranges"), "bytes");
+        assert.ok(video.equals(Buffer.from(all.data)));
+        const size = video.length;
+        for (const [range, a, b] of [["0-1", 0, 1], [`${PART - 5}-${PART + 5}`, PART - 5, PART + 5], ["100-", 100, size - 1], ["-500", size - 500, size - 1], [`${2 * PART}-999999999`, 2 * PART, size - 1]]) {
+          const r = await call("GET", url, { headers: { Range: "bytes=" + range } });
+          assert.equal(r.status, 206, range);
+          assert.equal(r.headers.get("Content-Range"), `bytes ${a}-${b}/${size}`);
+          assert.equal(r.headers.get("Content-Length"), String(b - a + 1));
+          assert.ok(video.subarray(a, b + 1).equals(Buffer.from(r.data)), range);
+        }
+        assert.equal((await call("GET", url, { headers: { Range: `bytes=${size}-` } })).status, 416);
+      });
+
+      test("only the owner can send files, only photos and videos, and not too big", async () => {
+        const { put } = await shop(), one = Buffer.from("x"), id = ID(1);
+        assert.equal((await put(id + "/0/1", one, "image/jpeg", "")).status, 401);
+        for (const type of ["image/svg+xml", "text/html", "video/quicktime", ""]) assert.equal((await put(id + "/0/1", one, type)).status, 400, type);
+        assert.equal((await put(id + "/0/3", one)).status, 413, "a photo of 3 MB");
+        assert.equal((await put(`${id}/0/${MAX_PARTS + 1}`, one, "video/mp4")).status, 413);
+        assert.equal((await put(id + "/0/2", one)).status, 400, "only the last part may be small");
+        assert.equal((await put(id + "/1/1", one)).status, 400);
+        assert.equal((await put(id + "/0/1", Buffer.alloc(PART + 1))).status, 400);
+      });
+
+      test("a product needs a photo that has arrived; no more than 10 photos and 2 videos", async () => {
+        const { put, add, ids } = await shop();
+        for (let i = 1; i <= 11; i++) await put(ID(i) + "/0/1", Buffer.from("p"));
+        for (let i = 21; i <= 23; i++) await put(ID(i) + "/0/1", Buffer.from("v"), "video/mp4");
+        for (const bad of [[], [ID(99)], [ID(21)], [ID(1), ID(1)], ["x"], "x", [ID(1), ID(21), ID(22), ID(23)], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(ID)]) assert.equal((await add(bad)).status, 400, JSON.stringify(bad));
+        assert.deepEqual(await ids(), []);
+      });
+
+      test("photos no product uses are deleted after a day; the used ones stay; a page from before still sends one photo", async () => {
+        const { call, put, add, time, token } = await shop();
+        for (let i = 1; i <= 3; i++) await put(ID(i) + "/0/1", Buffer.from("p"));
+        const there = async i => (await call("GET", "/api/media/" + ID(i))).status === 200;
+        await add([ID(1), ID(2)]);
+        assert.deepEqual([await there(1), await there(2), await there(3)], [true, true, true], "the third may still be on the Sell page");
+        time.now += 25 * HOUR_MS;
+        await call("PUT", "/api/products/1001", { token, body: { media: [ID(2)] } });
+        assert.deepEqual([await there(1), await there(2), await there(3)], [false, true, false]);
+        const old = (await call("PUT", "/api/products/1001", { token, body: { photo: PHOTO } })).data;
+        assert.deepEqual(old.media, []);
+        assert.equal((await call("GET", old.photo)).status, 200);
+        assert.equal(await there(2), false);
+      });
+    });
+
     describe("photos", () => {
       test("the photo link gives the picture itself, kept by the browser for a year", async () => {
         const { call, signIn } = app(makeStore());
@@ -521,13 +604,13 @@ if (sqliteAvailable) {
   describe("D1 store: things only the real SQL can show", () => {
     test("the tables are made once, and a database with products keeps its numbering", async () => {
       const db = openD1();
-      const first = new D1Store(db);
+      const first = new D1Store(db, openFiles());
       await first.setUp();
       await first.insert({ cat: "home", art: "box", title: "one", price: 1, was: 0, rating: 0, n: 0, stock: 1, kw: "", colors: [], bullets: [], specs: [], photo: PHOTO, created: 1, photoV: 1 });
       await first.setUp(); // again: nothing is lost
       assert.deepEqual((await first.products()).map(p => p.id), [1001]);
       // a new store object on the same database (a new request)
-      const second = new D1Store(db);
+      const second = new D1Store(db, openFiles());
       await second.setUp();
       assert.equal(await second.insert({ cat: "home", art: "box", title: "two", price: 1, was: 0, rating: 0, n: 0, stock: 1, kw: "", colors: [], bullets: [], specs: [], photo: PHOTO, created: 2, photoV: 2 }), 1002);
     });
@@ -537,23 +620,24 @@ if (sqliteAvailable) {
       await db.batch([db.prepare(`CREATE TABLE products (id INTEGER PRIMARY KEY, cat TEXT NOT NULL, art TEXT NOT NULL DEFAULT 'box', title TEXT NOT NULL, price REAL NOT NULL, was REAL NOT NULL DEFAULT 0,
         rating REAL NOT NULL DEFAULT 0, n INTEGER NOT NULL DEFAULT 0, stock INTEGER NOT NULL DEFAULT 0, kw TEXT NOT NULL DEFAULT '', colors TEXT NOT NULL, bullets TEXT NOT NULL, specs TEXT NOT NULL, photo TEXT NOT NULL, created INTEGER NOT NULL, photoV INTEGER NOT NULL DEFAULT 0)`)]);
       await db.prepare("INSERT INTO products (id, cat, title, price, colors, bullets, specs, photo, created) VALUES (2500, 'home', 'old', 1, '[]', '[]', '[]', 'x', 1)").run();
-      const store = new D1Store(db);
+      const store = new D1Store(db, openFiles());
       await store.setUp();
+      assert.deepEqual((await store.products())[0].media, [], "an old table gets the new column");
       assert.equal(await store.insert({ cat: "home", art: "box", title: "new", price: 1, was: 0, rating: 0, n: 0, stock: 1, kw: "", colors: [], bullets: [], specs: [], photo: PHOTO, created: 3, photoV: 3 }), 2501);
     });
 
     test("the owner's token lives in the database, not in the server's memory", async () => {
       const db = openD1();
-      const one = app(new D1Store(db));
+      const one = app(new D1Store(db, openFiles()));
       const token = await one.signIn();
       // a different server object (another Cloudflare machine) on the same database
-      const two = app(new D1Store(db));
+      const two = app(new D1Store(db, openFiles()));
       assert.equal((await two.call("POST", "/api/products", { token, body: GOOD })).status, 201);
     });
 
     test("the token itself is not in the database, only its hash", async () => {
       const db = openD1();
-      const { signIn } = app(new D1Store(db));
+      const { signIn } = app(new D1Store(db, openFiles()));
       const token = await signIn();
       const rows = (await db.prepare("SELECT token_hash, email FROM owner_sessions").all()).results;
       assert.equal(rows.length, 1);
@@ -563,7 +647,7 @@ if (sqliteAvailable) {
 
     test("ended sign-ins and old order counts are cleaned up", async () => {
       const db = openD1();
-      const store = new D1Store(db), { signIn, time } = app(store);
+      const store = new D1Store(db, openFiles()), { signIn, time } = app(store);
       await signIn();
       await store.countOrder("4.4.4.4", time.now, HOUR_MS);
       time.now += SESSION_MS + HOUR_MS;

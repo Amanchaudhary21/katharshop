@@ -1,5 +1,5 @@
 /* ==================================================================
-   sell.js - The owner's pages: "Sell an item" (add, change and delete products, with a photo)
+   sell.js - The owner's pages: "Sell an item" (add, change and delete products, with photos and videos)
    and "Customer orders". With the shop server (API_URL) products are saved in its database and every
    shopper sees them; without it they are saved in this browser only (key bz:mine).
    The note at the top of the Sell page always says which of the two it is (saveNote).
@@ -7,33 +7,52 @@
    ================================================================== */
 
 /* ---------- Sell an item ---------- */
-let sellPhoto = "", editing = null; // editing = the product being changed (#/sell?edit=1001), or null for a new one
+const MAX_PHOTOS = 10, MAX_VIDEOS = 2, MAX_VIDEO_MB = 50; // of one product; the same numbers are in cloud/src/api.js
+let editing = null;  // the product being changed (#/sell?edit=1001), or null for a new one
+let sellMedia = [];  // its photos, then its videos: {type: "photo" or "video", src, id}. No id yet = not on the server yet
 const SELL_RULES = {
-  title: v => v.length >= 3 || t("Give your item a name (at least 3 letters)."),
+  title: v => (/[\u0900-\u097F]/.test(v) ? t("Write the name in English letters.") : v.length >= 3 || t("Give your item a name (at least 3 letters).")),
   price: v => Number(v) > 0 || t("Enter a price above 0."),
-  was: v => v === "" || Number(v) > Number($("#sl_price").value) || t("The old price must be higher than the price."),
+  off: v => (Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) <= 99 && (salePrice() > 0 || !Number($("#sl_price").value))) || t("Enter a whole number from 0 to 99."),
   stock: v => (Number.isInteger(Number(v)) && Number(v) >= 0) || t("Enter a whole number, like 10.")
 };
 
-/* Make the photo small (max 600 px) so many items fit in the browser's storage */
-function shrinkPhoto(file, done) {
-  const reader = new FileReader();
-  reader.onload = () => {
-    const img = new Image();
+/* What the shopper pays: the price minus the discount */
+function salePrice() {
+  const price = Number($("#sl_price").value) || 0, off = Number($("#sl_off").value) || 0;
+  if (editing && price === (editing.was || editing.price) && off === disc(editing)) return editing.price; // not touched: exactly as it was
+  return off ? roundCur(price * (1 - off / 100)) : price;
+}
+const showSalePrice = () => { $("#sl_after").textContent = CUR.symbol + salePrice().toLocaleString("en-US"); };
+document.addEventListener("input", e => { if (e.target.id === "sl_price" || e.target.id === "sl_off") showSalePrice(); });
+
+/* Make a photo smaller (max 1000 px, about 150 KB), so the shop opens fast. "" = not a picture this browser can read */
+function shrinkPhoto(file) {
+  return new Promise(done => {
+    const img = new Image(), url = URL.createObjectURL(file);
     img.onload = () => {
-      const k = Math.min(1, 600 / Math.max(img.width, img.height));
+      const k = Math.min(1, 1000 / Math.max(img.width, img.height));
       const cv = document.createElement("canvas");
       cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
       const g = cv.getContext("2d");
       g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height);
       g.drawImage(img, 0, 0, cv.width, cv.height);
+      URL.revokeObjectURL(url);
       done(cv.toDataURL("image/jpeg", 0.82));
     };
-    img.onerror = () => done("");
-    img.src = reader.result;
-  };
-  reader.onerror = () => done("");
-  reader.readAsDataURL(file);
+    img.onerror = () => { URL.revokeObjectURL(url); done(""); };
+    img.src = url;
+  });
+}
+/* Can this browser play the video? Some phones save videos that others can't show. No answer in 10 s = yes. */
+function canPlay(src) {
+  return new Promise(done => {
+    const v = document.createElement("video");
+    v.onloadedmetadata = () => done(v.videoWidth > 0);
+    v.onerror = () => done(false);
+    setTimeout(() => done(true), 10000);
+    v.muted = true; v.preload = "metadata"; v.src = src;
+  });
 }
 
 /* Save your products. Returns false if the browser storage is full or blocked. */
@@ -66,35 +85,30 @@ VIEWS.sell = (r = {}) => {
   const no = ownerOnly();
   if (no) return no;
   editing = PM.get(r.edit) || null;
-  sellPhoto = editing ? editing.photo : "";
+  sellMedia = editing ? [...mediaOf(editing)] : [];
   const e = editing || {}, title = editing ? t("Edit item") : t("Sell an item");
   const priceAttrs = CUR.digits ? 'type="number" min="0.01" step="0.01" inputmode="decimal"' : 'type="number" min="1" step="1" inputmode="numeric"';
   const mine = P.filter(isMine);
   return {
     html: `<div class="sec-head" style="margin-top:0"><h1 id="sellTitle" tabindex="-1">${title}</h1><div class="row">${API_URL ? `<a class="btn small" href="#/customers">${t("Customer orders")}</a>` : ""}${editing ? `<a class="btn small" href="#/sell">${t("Add a new item instead")}</a>` : ""}</div></div>
     ${saveNote()}
-    <form id="sellForm" class="sell-layout" novalidate>
-      <section class="panel stack" aria-labelledby="h-photo"><h2 id="h-photo" style="${H2S}">1. ${t("Photo")}</h2>
-        <label class="photo-drop" id="photoDrop" for="sl_photo">
-          <img id="photoPrev" alt="" ${editing ? `src="${esc(e.photo)}"` : "hidden"}>
-          <span id="photoHint" ${editing ? "hidden" : ""}><svg aria-hidden="true"><use href="#i-plus"/></svg><b>${t("Choose a photo")}</b><span class="muted">${t("JPG or PNG from your phone or computer")}</span></span>
-        </label>
-        <input id="sl_photo" type="file" accept="image/*" class="sr" data-chg="photo" aria-describedby="slerr_photo">
-        <div class="err" id="slerr_photo" style="color:var(--bad)"></div>
-      </section>
-      <section class="panel stack" aria-labelledby="h-info"><h2 id="h-info" style="${H2S}">2. ${t("Details")}</h2>
-        <div class="form-grid">
-          <div class="wide">${sellField("title", t("Item name"), `type="text" maxlength="90" value="${esc(e.title || r.title || "")}"`)}</div>
-          ${/* the price is typed in rupees and saved in US dollars */
-            sellField("price", t("Price ({symbol})", { symbol: CUR.symbol.trim() }), `${priceAttrs} value="${e.price || ""}"`)}
-          ${sellField("was", t("Old price ({symbol}), for a discount", { symbol: CUR.symbol.trim() }), `${priceAttrs} value="${e.was || ""}"`, t("Leave it empty if there is no discount."))}
-          ${sellField("stock", t("How many in stock"), `type="number" min="0" step="1" value="${editing ? e.stock : 10}" inputmode="numeric"`, t("It goes down by itself when somebody orders."))}
-          <div class="field wide"><label for="sl_cat">${t("Department")}</label><select id="sl_cat" name="cat">${CATS.map(c => `<option value="${c.id}" ${c.id === (e.cat || r.cat) ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>
-          <div class="field wide"><label for="sl_about">${t("About this item")}</label><textarea id="sl_about" name="about" maxlength="600" placeholder="${t("One point per line")}">${editing ? esc(e.bullets.join("\n")) : ""}</textarea></div>
-        </div>
-        <button class="btn brand block" type="submit">${editing ? t("Save changes") : t("Save item to the shop")}</button>
-        <p class="muted" style="font-size:.82rem">${API_URL ? t("Saved on the shop server. Every shopper sees it.") : t("Saved only in this browser.")}</p>
-      </section>
+    <form id="sellForm" class="panel stack sell-form" novalidate>
+      <div class="field"><b>${t("Photos and videos")}</b>
+        <div class="media-edit" id="mediaEdit">${mediaTiles()}</div>
+        <input id="sl_photo" type="file" accept="image/*" multiple class="sr" data-chg="photo" aria-describedby="slerr_photo">
+        ${API_URL ? `<input id="sl_video" type="file" accept="video/*" multiple class="sr" data-chg="video" aria-describedby="slerr_photo">` : ""}
+        <div class="err" id="slerr_photo" role="status"></div>
+      </div>
+      ${sellField("title", t("Item name (in English letters)"), `type="text" maxlength="90" value="${esc(e.title || r.title || "")}"`)}
+      ${/* the price is typed in rupees and saved in US dollars */
+        sellField("price", t("Price ({symbol})", { symbol: CUR.symbol.trim() }), `${priceAttrs} value="${e.was || e.price || ""}"`)}
+      ${sellField("off", t("Discount (%)"), `type="number" min="0" max="99" step="1" inputmode="numeric" placeholder="0" value="${editing && disc(e) ? disc(e) : ""}"`, t("Leave it empty if there is no discount."))}
+      <div class="field"><b>${t("Price after the discount")}</b><output id="sl_after" for="sl_price sl_off" class="after-price">${CUR.symbol}${(e.price || 0).toLocaleString("en-US")}</output></div>
+      ${sellField("stock", t("How many in stock"), `type="number" min="0" step="1" value="${editing ? e.stock : 10}" inputmode="numeric"`, t("It goes down by itself when somebody orders."))}
+      <div class="field"><label for="sl_cat">${t("Department")}</label><select id="sl_cat" name="cat">${CATS.map(c => `<option value="${c.id}" ${c.id === (e.cat || r.cat) ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>
+      <div class="field"><label for="sl_about">${t("About this item")}</label><textarea id="sl_about" name="about" maxlength="600" placeholder="${t("One point per line")}">${editing ? esc(e.bullets.join("\n")) : ""}</textarea></div>
+      <button class="btn brand block" type="submit">${editing ? t("Save changes") : t("Save item to the shop")}</button>
+      <p class="muted" style="font-size:.82rem">${API_URL ? t("Saved on the shop server. Every shopper sees it.") : t("Saved only in this browser.")}</p>
     </form>
     <section class="sec" aria-labelledby="h-mine"><div class="sec-head"><h2 id="h-mine">${t("Your items ({n})", { n: num(mine.length) })}</h2></div>
       ${mine.length ? `<div class="grid">${mine.map(card).join("")}</div>`
@@ -133,20 +147,46 @@ async function checkShopServer() {
   if (bad) note.classList.remove("ok");
 }
 
-CHG.photo = el => {
-  const file = el.files && el.files[0], err = $("#slerr_photo");
-  if (!file) return;
-  if (!file.type.startsWith("image/")) { err.textContent = t("That file is not a picture. Choose a JPG or PNG."); return; }
-  err.textContent = t("Loading photo...");
-  shrinkPhoto(file, url => {
-    sellPhoto = url;
-    err.textContent = url ? "" : t("Could not read that picture. Try another one.");
-    const prev = $("#photoPrev");
-    if (!prev) return;
-    prev.src = url; prev.hidden = !url;
-    $("#photoHint").hidden = !!url;
-  });
-};
+/* ---------- the photos and videos on the form ---------- */
+const countMedia = type => sellMedia.filter(m => m.type === type).length;
+function mediaTiles() {
+  const add = (id, type, text, max) => (countMedia(type) < max ? `<label class="media-add" for="${id}"><svg aria-hidden="true"><use href="#i-plus"/></svg><b>${text}</b><span class="muted">${num(countMedia(type))} / ${num(max)}</span></label>` : "");
+  return sellMedia.map((m, i) => `<div class="media-tile">${m.type === "video" ? `<video src="${esc(m.src)}#t=0.1" muted playsinline preload="metadata"></video><span class="tag">${t("Video")}</span>`
+    : `<img src="${esc(m.src)}" alt="">${i ? `<button class="tag" type="button" data-act="mediamain" data-n="${i}">${t("Make main")}</button>` : `<span class="tag main">${t("Main photo")}</span>`}`}
+      <button class="x" type="button" data-act="mediadel" data-n="${i}" aria-label="${t("Remove")}">×</button></div>`).join("")
+    + add("sl_photo", "photo", t("Add photos"), MAX_PHOTOS) + (API_URL ? add("sl_video", "video", t("Add videos"), MAX_VIDEOS) : "");
+}
+const showMedia = () => { const box = $("#mediaEdit"); if (box) box.innerHTML = mediaTiles(); };
+ACT.mediadel = el => { sellMedia.splice(Number(el.dataset.n), 1); showMedia(); };
+ACT.mediamain = el => { sellMedia.unshift(...sellMedia.splice(Number(el.dataset.n), 1)); showMedia(); };
+
+/* Files were chosen (several at once is fine): check each one and put it on the form */
+async function addMedia(el, type, max, read) {
+  const list = sellMedia, files = [...el.files], room = max - countMedia(type), save = $('#sellForm button[type="submit"]'), say = $("#slerr_photo");
+  el.value = ""; // so the same file can be chosen again
+  let problem = files.length > room ? t(type === "photo" ? "Up to {n} photos. The rest were left out." : "Up to {n} videos. The rest were left out.", { n: num(max) }) : "";
+  save.disabled = true;
+  for (const [i, file] of files.slice(0, Math.max(0, room)).entries()) {
+    say.textContent = t("Loading {n} of {all}...", { n: num(i + 1), all: num(Math.min(files.length, room)) });
+    const [src, bad] = await read(file);
+    if (list !== sellMedia) return; // the owner already left this form
+    if (bad) problem = bad;
+    else if (type === "photo") sellMedia.splice(countMedia("photo"), 0, { type, src });
+    else sellMedia.push({ type, src });
+    showMedia();
+  }
+  save.disabled = false;
+  say.textContent = problem;
+}
+CHG.photo = el => addMedia(el, "photo", MAX_PHOTOS, async file => {
+  const src = await shrinkPhoto(file);
+  return [src, src ? "" : t("Could not read that picture. Try another one.")];
+});
+CHG.video = el => addMedia(el, "video", MAX_VIDEOS, async file => {
+  if (file.size > MAX_VIDEO_MB * 1024 * 1024) return ["", t("That video is too big. It can have {n} MB (about half a minute).", { n: num(MAX_VIDEO_MB) })];
+  const src = URL.createObjectURL(file);
+  return [src, await canPlay(src) ? "" : t("This video can't be played here. Choose an MP4 video.")];
+});
 
 FORM.sellForm = async () => {
   if (!IS_OWNER) return;
@@ -158,7 +198,7 @@ FORM.sellForm = async () => {
     errEl.textContent = msg || "";
     if (!ok && !first) first = el;
   };
-  bad($("#sl_photo"), $("#slerr_photo"), sellPhoto ? "" : t("Add a photo of your item."));
+  bad($("#sl_photo"), $("#slerr_photo"), countMedia("photo") ? "" : t("Add a photo of your item."));
   Object.keys(SELL_RULES).forEach(k => {
     const el = $("#sl_" + k), r = SELL_RULES[k](el.value.trim());
     bad(el, $("#slerr_" + k), r === true ? "" : r);
@@ -166,15 +206,15 @@ FORM.sellForm = async () => {
   if (first) { first.focus(); toast(t("Please fix the highlighted fields.")); return; }
 
   const val = k => $("#sl_" + k).value.trim();
-  const usd = k => (val(k) ? toUsd(Number(val(k))) : 0); // typed in rupees, saved in US dollars
   const about = val("about").split("\n").map(s => s.trim()).filter(Boolean);
-  const item = { cat: val("cat"), title: val("title"), price: usd("price"), was: usd("was"), stock: Number(val("stock")), bullets: about, photo: sellPhoto };
+  const full = Number(val("price")), price = salePrice(); // typed in rupees, saved in US dollars
+  const item = { cat: val("cat"), title: val("title"), price: toUsd(price), was: full > price ? toUsd(full) : 0, stock: Number(val("stock")), bullets: about, media: sellMedia };
   if (API_URL) return saveToServer(item);
   const old = editing, id = old ? old.id : Math.max(1000, ...P.map(p => p.id)) + 1;
   const p = old || mk(id, "", "box", "", 0, 0, 0, 0, 0, C(["Default", "#8A9BA8"]), [], [["Seller", USER.first]], "", 1);
   const before = { ...p };
-  const { price, was, ...rest } = item;
-  Object.assign(p, rest, { bullets: about.length ? about : ["Added by you on this device"], mine: true, owner: USER.id, usd: price, usdWas: was });
+  const { price: usd, was, ...rest } = item;
+  Object.assign(p, rest, { bullets: about.length ? about : ["Added by you on this device"], mine: true, owner: USER.id, usd, usdWas: was, photo: sellMedia[0].src });
   inShopCurrency(p);
   if (!old) { P.push(p); PM.set(id, p); }
   if (!saveMine()) {
@@ -186,23 +226,53 @@ FORM.sellForm = async () => {
 };
 function savedNote(p, old) {
   toast(t(old ? "{name} was changed" : "{name} is now in the shop", { name: `"${p.title}"` }), { href: `#/p/${p.id}`, label: t("View item") });
+  if (route.name !== "sell") return; // the owner went on to another page while the photos were being sent
   if (old) go("/sell"); else rerender("#sellTitle");
+}
+
+/* Sends one photo or video to the server in parts of 1 MB (sendMedia in cloud/src/api.js). A part that gets lost is sent again. */
+const PART = 1024 * 1024;
+async function uploadMedia(m, sent) {
+  const blob = await (await fetch(m.src)).blob();
+  const type = blob.type === "video/quicktime" ? "video/mp4" : blob.type; // an iPhone's .mov is the same inside
+  const id = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, "0")).join("");
+  const count = Math.ceil(blob.size / PART);
+  for (let n = 0; n < count; n++) {
+    for (let left = 2; ; left--) {
+      try {
+        const res = await fetch(`${API_URL}/api/media/${id}/${n}/${count}`, { method: "PUT", body: blob.slice(n * PART, (n + 1) * PART, type), headers: { "Content-Type": type, Authorization: "Bearer " + ownerToken() } });
+        if (res.ok) break;
+        throw Object.assign(new Error("Server error " + res.status), { status: res.status });
+      } catch (e) {
+        if (!left || (e.status && e.status < 500)) throw e;
+        await new Promise(r => setTimeout(r, 1500));
+      }
+    }
+    sent((n + 1) / count);
+  }
+  m.id = id;
 }
 
 /* With the shop server: the product is saved in its database, and every shopper's store shows it at once (goLive in core.js) */
 async function saveToServer(item) {
   if (!ownerToken()) { toast(t("Sign in with Google again first, then save the item.")); return; }
   const btn = $('#sellForm button[type="submit"]'), old = editing;
-  if (old) { // only what changed: a photo that is still the server's stays there, and an order that came in meanwhile keeps its place in the stock
-    if (item.photo === old.photo) delete item.photo;
+  const media = item.media, label = btn.textContent;
+  if (old) { // only what changed: an order that came in meanwhile keeps its place in the stock
+    if (media.map(m => m.src).join() === mediaOf(old).map(m => m.src).join()) delete item.media;
     if (item.stock === old.stock) delete item.stock;
   }
-  btn.disabled = true;
+  btn.disabled = true; $("#mediaEdit").inert = true;
   let j;
   try {
+    if (item.media) {
+      const todo = media.filter(m => !m.id); // after a problem, what is already there is not sent again
+      for (const [i, m] of todo.entries()) await uploadMedia(m, part => { btn.textContent = t("Sending photos and videos: {n}%", { n: num(Math.floor((i + part) / todo.length * 100)) }); });
+      item.media = media.map(m => m.id);
+    }
     j = await api(old ? `/products/${old.id}` : "/products", { method: old ? "PUT" : "POST", body: JSON.stringify(old ? item : { ...item, seller: USER.first || "" }) });
   } catch (e) {
-    btn.disabled = false;
+    btn.disabled = false; btn.textContent = label; $("#mediaEdit").inert = false;
     toast(serverError(e)); if (e.status === 401) openSignIn({ reason: "sell" });
     return;
   }

@@ -6,6 +6,7 @@
 
    Settings (wrangler.jsonc):
      LIVE            the open lines to the stores (live.js)
+     MEDIA           the photos and videos (media.js)
      DB              the D1 database (made by itself the first time you run "npm run deploy")
      OWNER_EMAILS    who may change the shop and see the orders (the owner's Gmail)
      CORS_ORIGINS    the web addresses of the store that may call this server
@@ -14,6 +15,7 @@
 import { handleApi } from "./api.js";
 import { D1Store } from "./d1-store.js";
 export { Live } from "./live.js";
+export { Media } from "./media.js";
 
 const html = body => `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Katharshop shop server</title>
@@ -41,7 +43,7 @@ export default {
         if (!env.CORS_ORIGINS.split(",").includes(origin)) return new Response("Not allowed", { status: 403 });
         return env.LIVE.getByName("shop").fetch(request);
       }
-      const store = new D1Store(env.DB);
+      const store = new D1Store(env.DB, env.MEDIA.getByName("shop"));
       const answer = await handleApi(request, env, store);
       const changed = ["POST", "PUT", "DELETE"].includes(request.method) && answer.ok && /^\/api\/(products|orders)/.test(pathname);
       if (changed) ctx.waitUntil(tellStores(env, store).catch(e => console.error("live:", e))); // the answer doesn't wait for it

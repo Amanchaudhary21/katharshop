@@ -5,7 +5,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { handleApi, toJson } from "../src/api.js";
+import { handleApi, toJson, MAX_PARTS, MAX_PHOTOS, MAX_VIDEOS } from "../src/api.js";
+import { PART } from "../src/media-files.js";
 import { DEPARTMENTS } from "../src/departments.js";
 import { DATA_JS, OUT_JS, readDepartments, render } from "../scripts/departments.mjs";
 import { MemoryStore } from "./memory-store.js";
@@ -57,9 +58,18 @@ test("adding and changing a product: the Sell page's calls and fields are what t
   assert.match(sell, /api\(old \? `\/products\/\$\{old\.id\}` : "\/products", \{ method: old \? "PUT" : "POST"/);
   const line = /const item = \{(.*)\};/.exec(sell)[1];
   const sent = [...line.matchAll(/\b(\w+):/g)].map(m => m[1]);
-  assert.deepEqual(sent.sort(), ["bullets", "cat", "photo", "price", "stock", "title", "was"]);
+  assert.deepEqual(sent.sort(), ["bullets", "cat", "media", "price", "stock", "title", "was"]);
   const server = readFileSync(fileURLToPath(new URL("../src/api.js", import.meta.url)), "utf8");
   for (const key of [...sent, "seller"]) assert.match(server, new RegExp(`\\bb\\.${key}\\b`), `api.js does not read "${key}"`);
+});
+
+test("photos and videos: the Sell page sends the parts to an address the server has, with the same limits", async () => {
+  assert.match(sell, /`\$\{API_URL\}\/api\/media\/\$\{id\}\/\$\{n\}\/\$\{count\}`, \{ method: "PUT"/);
+  const res = await handleApi(new Request("https://shop.test/api/media/" + "a".repeat(32) + "/0/1", { method: "PUT", body: "x" }), {}, new MemoryStore());
+  assert.equal(res.status, 401);
+  assert.match(sell, new RegExp(`MAX_PHOTOS = ${MAX_PHOTOS}, MAX_VIDEOS = ${MAX_VIDEOS}, MAX_VIDEO_MB = ${MAX_PARTS}\\b`));
+  assert.match(sell, /const PART = 1024 \* 1024;/);
+  assert.equal(PART, 1024 * 1024);
 });
 
 test("the server knows the same Google sign-in and the same owner as the store", () => {
