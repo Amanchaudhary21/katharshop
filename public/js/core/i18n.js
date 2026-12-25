@@ -4,7 +4,7 @@
    the shopper's language from js/i18n/<code>.js (falls back to English).
    {name} in a text is filled from the second argument: t("Hi {n}", { n: "Aman" }).
    Text in index.html marked with data-t is translated the same way.
-   (file 1 of 14; the load order is at the bottom of index.html)
+   (file 1 of 15; the load order is at the bottom of index.html)
    ================================================================== */
 
 /* [code, name shown in the menu, locale for numbers and dates] */

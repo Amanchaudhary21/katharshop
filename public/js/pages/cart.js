@@ -1,6 +1,6 @@
 /* ==================================================================
    cart.js - Cart, order summary and wish list.
-   (file 9 of 14; the load order is at the bottom of index.html)
+   (file 9 of 15; the load order is at the bottom of index.html)
    ================================================================== */
 
 /* ---------- Cart, order summary, wish list ---------- */

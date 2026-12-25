@@ -1,7 +1,7 @@
 /* ==================================================================
    account.js - The account menu in the header (the round avatar) and
    the "Your profile" page with every detail of the signed-in account.
-   (file 13 of 14; the load order is at the bottom of index.html)
+   (file 14 of 15; the load order is at the bottom of index.html)
    ================================================================== */
 
 const fullName = u => [u.first, u.last].filter(Boolean).join(" ");

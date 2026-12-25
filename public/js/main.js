@@ -1,7 +1,7 @@
 /* ==================================================================
    main.js - Starts the store: menus, search box, dark-mode button and click handling.
    This file must load last.
-   (file 14 of 14; the load order is at the bottom of index.html)
+   (file 15 of 15; the load order is at the bottom of index.html)
    ================================================================== */
 
 /* ---------- Start-up: menus, search, theme, page-wide events ---------- */
@@ -159,6 +159,7 @@ addEventListener("storage", e => {
   if ((s ? s.id : "") !== (USER ? USER.id : "")) location.reload();
 });
 
+mountHelp(); // the help chat (help.js)
 /* The footer's WhatsApp link, once the owner's number is in data.js */
 if (SHOP_WHATSAPP) $("#footHelp").insertAdjacentHTML("afterbegin", `<li>${waButton(waLink(SHOP_WHATSAPP, t("Hello {shop}!", { shop: BRAND })), t("Ask us on WhatsApp"))}</li>`);
 

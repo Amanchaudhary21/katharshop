@@ -3,7 +3,7 @@
    and "Customer orders". With the shop server (API_URL) products are saved in its database and every
    shopper sees them; without it they are saved in this browser only (key bz:mine).
    The note at the top of the Sell page always says which of the two it is (saveNote).
-   (file 11 of 14; the load order is at the bottom of index.html)
+   (file 11 of 15; the load order is at the bottom of index.html)
    ================================================================== */
 
 /* ---------- Sell an item ---------- */

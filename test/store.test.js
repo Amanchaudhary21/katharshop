@@ -957,6 +957,31 @@ test("sw.js: a new order becomes a message with everything in it, and a press op
   assert.deepEqual(opened, ["https://x.test/katharshop/#/notices"]);
 });
 
+test("help chat: common questions are answered, items are found, and the rest goes to WhatsApp with the question written", () => {
+  const s = openStore({ guest: true, github: WORKER, saved: { "bz:srvAdded": [saved(1001, rs(1000), { title: "Clay vase", stock: 3 })] } });
+  const ask = q => s.run("helpAnswer")(q);
+  const expected = [
+    [/check out/, "अर्डर कसरी गर्ने?", "How do I order?", "order kasari garne"],
+    [/don't pay on this site/, "पैसा कसरी तिर्ने?", "esewa bata tirna milcha?", "How do I pay?"],
+    [/delivery day and cost/, "सामान कहिले आउँछ?", "डेलिभरी कति दिनमा हुन्छ", "When does it arrive?"],
+    [/don't see an order/, "मेरो अर्डर कहाँ छ?", "Where is my order?", "mero order aayena", "अर्डर गरेको थियो आएन"],
+    [/order number on WhatsApp/, "सामान बिग्रेको वा गलत आयो", "The item is broken or wrong", "अर्डर क्यान्सल गर्नु पर्यो", "refund"],
+    [/without signing in/, "लगइन कसरी गर्ने"],
+    [/load the page again/, "एप चलेन", "it does not work"],
+    [/Press the button and write/, "मालिकसँग कुरा गर्न चाहन्छु"],
+    [/What can I help/, "नमस्ते", "hello"],
+    [/Clay vase.*2?.*3 left/, "vase छ?", "clay vase kati parcha?"],
+    [/can't solve this one/, "xyzzy", "आकाश किन नीलो छ"]
+  ];
+  for (const [answer, ...questions] of expected) for (const q of questions) assert.match(ask(q), answer, q);
+  const wa = /href="(https:\/\/wa\.me\/[^"]+)"/.exec(ask('<img src=x> & "xyzzy"'))[1];
+  assert.match(wa, /^https:\/\/wa\.me\/818076810521\?text=/);
+  assert.match(decodeURIComponent(wa), /I need help: <img src=x> & "xyzzy"$/);
+  assert.doesNotMatch(ask("<img src=x>"), /<img/);
+  s.run("state.orders = [{ id: 'KS-1007' }]");
+  assert.match(ask("मेरो अर्डर कहाँ छ?"), /KS-1007.*#\/orders/);
+});
+
 test("Sell form rules", () => {
   const s = openStore({ email: OWNER }), R = s.run("SELL_RULES");
   s.el("#sl_price").value = "100";

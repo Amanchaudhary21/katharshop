@@ -1,6 +1,6 @@
 /* ==================================================================
    core.js - Helpers, the saved cart and wish list, price maths, and the page switcher (router).
-   (file 6 of 14; the load order is at the bottom of index.html)
+   (file 6 of 15; the load order is at the bottom of index.html)
    ================================================================== */
 
 /* ---------- Core: helpers, saved state, cart maths, router ---------- */

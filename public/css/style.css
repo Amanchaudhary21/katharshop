@@ -680,3 +680,30 @@ html.si-open { overflow: hidden; padding-right: var(--sbw, 0); }
 .actions > [data-tip]:last-child:hover::before, .actions > [data-tip]:last-child:focus-visible::before { transform: none; }
 @media (hover: none) { [data-tip]::before { display: none; } } /* phones: no mouse to hover with */
 @media (prefers-reduced-motion: reduce) { [data-tip]::before { transition: none; } }
+
+/* The help chat (help.js): a round button in the corner, and the window it opens */
+.help-btn { position: fixed; right: calc(16px + env(safe-area-inset-right, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 35; display: grid; place-items: center; width: 56px; height: 56px; padding: 0; border: 2px solid var(--surface); border-radius: 50%; background: var(--accent); color: var(--on-accent); box-shadow: var(--shadow); cursor: pointer; }
+.help-btn:hover { background: var(--accent-hover); }
+.help-btn svg { width: 28px; height: 28px; }
+.help-btn[hidden], .help[hidden] { display: none; }
+.foot { padding-bottom: 72px; } /* the button never covers the last line */
+.help { --kb: 0px; --room: 100dvh; position: fixed; right: 16px; bottom: calc(16px + var(--kb) + env(safe-area-inset-bottom, 0px)); z-index: 55; display: flex; flex-direction: column; width: min(380px, calc(100vw - 32px)); height: min(560px, calc(var(--room) - 32px)); overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow), 0 12px 32px rgba(15, 42, 46, .25); }
+.help header { display: flex; align-items: center; justify-content: space-between; padding: 6px 6px 6px 16px; background: var(--brand); color: var(--on-brand); --focus: #FFFFFF; }
+.help-x { width: 44px; height: 44px; border: 0; background: transparent; color: inherit; font-size: 1.7rem; line-height: 1; cursor: pointer; }
+.help-log { flex: 1; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; overscroll-behavior: contain; padding: 14px; }
+.help-msg { align-self: flex-start; display: grid; gap: 8px; justify-items: start; max-width: 88%; padding: 10px 12px; border-radius: 4px 14px 14px; background: var(--surface-2); overflow-wrap: anywhere; }
+.help-msg p, .help-msg ul { margin: 0; }
+.help-msg p .btn { display: flex; width: fit-content; margin-top: 8px; }
+.help-msg.me { align-self: flex-end; border-radius: 14px 4px 14px 14px; background: var(--btn); color: var(--on-btn); }
+.help-ask { display: flex; flex-wrap: wrap; gap: 8px; }
+.help-ask button { min-height: 40px; padding: 6px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font: inherit; font-size: .92rem; text-align: left; cursor: pointer; }
+.help-ask button:hover { background: var(--surface-2); }
+.help form { display: flex; gap: 8px; padding: 10px; border-top: 1px solid var(--line); }
+.help input { flex: 1; min-width: 0; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; font-size: 16px; } /* smaller, and an iPhone zooms in */
+.help-msg.wait { display: flex; gap: 5px; padding: 14px; }
+.help-msg.wait i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); animation: help-dot .9s infinite alternate; }
+.help-msg.wait i:nth-child(2) { animation-delay: .2s; }
+.help-msg.wait i:nth-child(3) { animation-delay: .4s; }
+@keyframes help-dot { from { opacity: .25; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .help-msg.wait i { animation: none; } }
+@media (max-width: 480px) { .help { right: 8px; bottom: calc(8px + var(--kb) + env(safe-area-inset-bottom, 0px)); width: calc(100vw - 16px); height: min(620px, calc(var(--room) - 16px - env(safe-area-inset-top, 0px))); } }

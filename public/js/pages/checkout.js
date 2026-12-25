@@ -2,7 +2,7 @@
    checkout.js - Checkout (one page: your details, then Place order),
    the order confirmation with the WhatsApp button, and the Orders page.
    No money is paid in the shop: the owner contacts the customer about payment and delivery.
-   (file 10 of 14; the load order is at the bottom of index.html)
+   (file 10 of 15; the load order is at the bottom of index.html)
    ================================================================== */
 
 /* ---------- Checkout ---------- */

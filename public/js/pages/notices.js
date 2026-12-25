@@ -3,7 +3,7 @@
    which says who ordered what, with phone and address. It fills itself: every order changes the shop's "rev" number, the server
    tells the open store at once (goLive in core.js), and then loadNotices() asks for the orders.
    With "Turn on notifications" the phone also gets a message when the store is closed (cloud/src/push.js sends it, sw.js shows it).
-   (file 12 of 14; the load order is at the bottom of index.html)
+   (file 12 of 15; the load order is at the bottom of index.html)
    ================================================================== */
 const SEEN = "bz:noticesSeen"; // the time of the newest order the owner has already looked at on this device
 let notices = [], newestNotice = null;
