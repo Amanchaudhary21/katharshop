@@ -6,7 +6,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { deployedUrl, nodeTooOld, withShopServer, withNextDataVersion, NEEDS_NODE } from "../scripts/setup.mjs";
 
-const DATA_JS = readFileSync(fileURLToPath(new URL("../../public/js/core/data.js", import.meta.url)), "utf8");
+const DATA_JS = readFileSync(fileURLToPath(new URL("../../public/js/core/data.js", import.meta.url)), "utf8")
+  .replace(/const SHOP_SERVER = "[^"]*";/, 'const SHOP_SERVER = "";'); // as it was before the shop had a server
 
 test("Node.js older than 22.12 is refused, newer is fine", () => {
   assert.deepEqual(NEEDS_NODE, [22, 12]);

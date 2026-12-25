@@ -51,9 +51,10 @@ function openStore({ lang = "en", email = "shopper@example.com", server = true, 
   const shopServer = github !== undefined ? github : LOCAL_SERVER;
   for (const f of SCRIPTS) {
     let code = fs.readFileSync(path.join(PUBLIC, f), "utf8");
-    if (shopServer && f === "js/core/data.js") { // the owner has put the online server's address in data.js
-      assert.ok(code.includes('const SHOP_SERVER = "";'), "data.js: SHOP_SERVER line not found");
-      code = code.replace('const SHOP_SERVER = "";', `const SHOP_SERVER = ${JSON.stringify(shopServer)};`);
+    if (f === "js/core/data.js") { // each test says which server there is, whatever address data.js has now
+      const line = /const SHOP_SERVER = "[^"]*";/;
+      assert.match(code, line, "data.js: SHOP_SERVER line not found");
+      code = code.replace(line, () => `const SHOP_SERVER = ${JSON.stringify(shopServer)};`);
     }
     vm.runInContext(code, ctx, { filename: f });
   }

@@ -62,7 +62,7 @@ const P = [];
    The server is the cloud folder: a free Cloudflare Worker with a D1 database, always on, nothing to keep running.
    Its address goes here, like "https://katharshop-api.your-name.workers.dev" (deploy-cloud.bat does this for you;
    see README.md, "Put the shop online"). Empty = no server. */
-const SHOP_SERVER = "";
+const SHOP_SERVER = "https://katharshop-api.katharshop-cloud.workers.dev";
 const API_URL = location.protocol.startsWith("http") ? SHOP_SERVER : ""; // a double-clicked index.html can't use the server
 /* The products the owner added. With a server: the last list it sent (bz:srvAdded), checked again
    as soon as the page loads (main.js). Without one: this browser only (bz:mine).
