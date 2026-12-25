@@ -24,15 +24,13 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=DM+Mono:wght@400;500&family=Hanken+Grotesk:wght@400;500;600;700&family=Mukta:wght@400;500;600;700;800&display=swap">
 
   <!-- Our own CSS file: all the colors and the layout live here -->
-  <link rel="stylesheet" href="css/style.css?v=32">
+  <link rel="stylesheet" href="css/style.css?v=33">
 </head>
 <body>
 
 <!-- ===================== The page: header, menu, main area, footer ===================== -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
   <defs>
-    <!-- the logo: the word कठार, with the rising sun in ठ (the full picture is img/app/kathar.png, drawn in design/) -->
-    <symbol id="i-kathar" viewBox="0 0 268 102"><g fill="none" stroke="currentColor" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"><circle cx="131" cy="64" r="26.500" fill="#FFC93C"/><path d="M7 11H261"/><path d="M46 11V93"/><path d="M46 44C34 24 9 30 9 50C9 71 35 71 46 52"/><path d="M46 46C58 26 85 31 84 53C83 65 74 71 66 67"/><path d="M131 11V34"/><path d="M186 11V93"/><path d="M225 11C253 17 252 50 215 53L249 93"/></g></symbol>
     <symbol id="i-star" viewBox="0 0 20 20"><path fill="currentColor" d="M10 1.5l2.6 5.5 6 .8-4.4 4.2 1.1 6L10 15.1 4.7 18l1.1-6L1.4 7.8l6-.8z"/></symbol>
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M15.5 15.5L21 21" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
     <symbol id="i-heart" viewBox="0 0 24 24"><path style="fill:var(--heart-fill,none)" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 20.5S3.5 15.6 3.5 9.6C3.5 6.9 5.5 5 8 5c1.6 0 3.1.9 4 2.3C12.9 5.9 14.400 5 16 5c2.5 0 4.500 1.900 4.500 4.600 0 6-8.500 10.900-8.500 10.900z"/></symbol>
@@ -55,7 +53,12 @@
 <header class="masthead">
   <div class="wrap">
     <a class="brand-link" href="#/" aria-label="Katharshop home" data-t-attr="aria-label">
-      <svg viewBox="0 0 268 102" aria-hidden="true"><use href="#i-kathar"/></svg>
+      <!-- the logo: the word कठार draws itself, and in ठ the sun and the moon take turns over the hills (style.css: "The logo") -->
+      <svg class="kathar-logo" viewBox="0 0 268 102" aria-hidden="true">
+        <clipPath id="tha"><circle cx="131" cy="64" r="22"/></clipPath>
+        <g clip-path="url(#tha)"><path fill="#16325C" d="M105 38h52v52h-52z"/><path class="day" fill="#F58A5B" d="M105 38h52v52h-52z"/><circle class="moon" cx="131" cy="59" r="8.500" fill="#FFF8EA"/><circle class="sun" cx="131" cy="61" r="12" fill="#FFC93C"/><path fill="#1F6B45" d="M105 78q13-9 26-3t26-3v20h-52z"/></g>
+        <g class="ink" fill="none" stroke="currentColor" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"><path pathLength="1" style="--d:0s" d="M7 11H261"/><path pathLength="1" style="--d:0.25s" d="M46 11V93"/><path pathLength="1" style="--d:0.4s" d="M46 44C34 24 9 30 9 50C9 71 35 71 46 52"/><path pathLength="1" style="--d:0.55s" d="M46 46C58 26 85 31 84 53C83 65 74 71 66 67"/><path pathLength="1" style="--d:0.65s" d="M131 11V34"/><path pathLength="1" style="--d:0.75s" d="M131 37.500A26.500 26.500 0 1 1 130.900 37.500Z"/><path pathLength="1" style="--d:0.95s" d="M186 11V93"/><path pathLength="1" style="--d:1.1s" d="M225 11C253 17 252 50 215 53L249 93"/></g>
+      </svg>
       <span>katharshop</span>
     </a>
     <form class="search" role="search" id="searchForm" autocomplete="off">
@@ -89,8 +92,6 @@
       <div>
         <h3 data-t>About Katharshop</h3>
         <p data-t>Katharshop is an online marketplace: find what you need, add it to your cart and order. We contact you about payment and delivery.</p>
-        <figure class="kathar"><img src="img/app/kathar.png" width="1200" height="800" loading="lazy" alt="Kathar village: the Rapti river, a rhino, the forest, a watchtower, an ox cart and a Tharu house" data-t-attr="alt">
-          <figcaption data-t>Our name comes from Kathar in Khairahani-10, Chitwan, Nepal: a village beside Chitwan National Park, with the Rapti river, rhinos, forest, rice fields and Tharu culture.</figcaption></figure>
       </div>
       <div>
         <h3 data-t>Shop with us</h3>
@@ -109,6 +110,20 @@
         </ul>
       </div>
     </div>
+    <!-- Kathar, the village the shop is named after: one line of pictures (on a phone it slides sideways) -->
+    <section class="kathar" aria-labelledby="katharTitle">
+      <h3 id="katharTitle" data-t>Where our name comes from</h3>
+      <p data-t>Kathar is a village in Khairahani-10, Chitwan, Nepal, beside Chitwan National Park.</p>
+      <ul tabindex="0" aria-labelledby="katharTitle">
+        <li class="wide"><img src="img/app/kathar.png" width="1200" height="800" loading="lazy" alt=""><span data-t>Kathar village</span></li>
+        <li><img src="img/kathar/rhino.svg" width="512" height="512" loading="lazy" alt=""><span data-t>Rhino</span></li>
+        <li><img src="img/kathar/river.svg" width="512" height="512" loading="lazy" alt=""><span data-t>Rapti river</span></li>
+        <li><img src="img/kathar/house.svg" width="512" height="512" loading="lazy" alt=""><span data-t>Tharu house</span></li>
+        <li><img src="img/kathar/tower.svg" width="512" height="512" loading="lazy" alt=""><span data-t>Watchtower</span></li>
+        <li><img src="img/kathar/cart.svg" width="512" height="512" loading="lazy" alt=""><span data-t>Ox cart</span></li>
+        <li><img src="img/kathar/dance.svg" width="512" height="512" loading="lazy" alt=""><span data-t>Tharu dance</span></li>
+      </ul>
+    </section>
   </div>
 </footer>
 <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
@@ -117,9 +132,9 @@
      Keep this order. Each file uses things made by the files above it. -->
 <!-- ?v= makes browsers fetch fresh copies; raise the number when you change the CSS or JS -->
 <script src="js/core/i18n.js?v=8"></script>
-<script src="js/i18n/ne.js?v=22"></script>
+<script src="js/i18n/ne.js?v=23"></script>
 <script src="js/core/data.js?v=19"></script>
-<script src="js/core/auth.js?v=23"></script>
+<script src="js/core/auth.js?v=24"></script>
 <script src="js/core/art.js?v=5"></script>
 <script src="js/core/core.js?v=22"></script>
 <script src="js/pages/home.js?v=13"></script>

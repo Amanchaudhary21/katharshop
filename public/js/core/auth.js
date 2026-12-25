@@ -91,7 +91,7 @@ function adoptGuestState(userId) {
 }
 
 /* ---------- The sign-in pop-up ---------- */
-const LOGO = `<svg viewBox="0 0 268 102" aria-hidden="true"><use href="#i-kathar"/></svg>`; // the word कठार (index.html)
+const logo = () => $(".kathar-logo").outerHTML; // the word कठार, the same as in the header (index.html)
 /* the shop's name as separate letters, so the style sheet can drop them in one by one and send a small wave along the word */
 const WORD = `<span class="g-word" role="img" aria-label="katharshop">${[..."katharshop"].map((ch, i) => `<span style="--i:${i}" aria-hidden="true">${ch}</span>`).join("")}</span>`;
 
@@ -108,7 +108,7 @@ function signInHtml(reason) {
     <div class="si-scene" aria-hidden="true"></div>
     <button class="si-x" type="button" data-act="signinclose" aria-label="${t("Close")}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>
     <div class="si-body">
-      <div class="g-logo g-logo-card">${LOGO}${WORD}</div>
+      <div class="g-logo g-logo-card">${logo()}${WORD}</div>
       <h2 id="siHead" tabindex="-1">${t("Welcome to Katharshop")}</h2>
       <p class="g-sub">${signInWhy(reason)}</p>
       <div class="g-google" id="g_google" aria-live="polite"></div>

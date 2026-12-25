@@ -128,7 +128,7 @@ html { scroll-padding-top: calc(var(--head-h) + 8px); }
 .masthead { background: var(--brand); color: var(--on-brand); --focus: #FFFFFF; }
 .masthead .wrap { display: flex; align-items: center; gap: 14px; padding-block: 10px; }
 .brand-link { display: inline-flex; align-items: center; gap: 8px; text-decoration: none; font-family: var(--font-display); font-weight: 800; font-size: 1.45rem; letter-spacing: -.02em; flex: none; }
-.brand-link svg { width: 89px; height: 34px; }
+.brand-link svg { width: 105px; height: 40px; }
 .search { flex: 1 1 auto; min-width: 0; position: relative; display: flex; background: var(--surface); color: var(--ink); border-radius: 8px; }
 .search select { flex: none; max-width: 150px; border: 0; background: var(--surface-2); color: var(--ink); border-radius: 8px 0 0 8px; padding: 0 10px; font-size: 13px; font-weight: 600; }
 .search input { flex: 1 1 auto; min-width: 0; border: 0; background: transparent; padding: 10px 12px; height: 44px; }
@@ -342,9 +342,37 @@ textarea { min-height: 90px; resize: vertical; }
 .foot .cols { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 24px; }
 .foot h3 { font-size: .85rem; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 8px; opacity: .8; }
 .foot li { margin-block: 3px; }
-.kathar { max-width: 420px; margin: 14px 0 0; }
-.kathar img { display: block; width: 100%; height: auto; border-radius: 10px; }
-.kathar figcaption { margin-top: 8px; }
+/* Pictures of Kathar: always one line. On a wide screen they fill it, on a small one they slide. */
+.kathar { margin-top: 24px; padding-top: 20px; border-top: 1px solid rgba(255, 255, 255, .18); }
+.kathar p { margin-bottom: 12px; }
+.kathar ul { display: flex; gap: 12px; }
+.kathar li { flex: 1 1 0; min-width: 0; margin: 0; text-align: center; font-weight: 600; }
+.kathar li.wide { flex-grow: 1.5; }
+.kathar img { display: block; width: 100%; height: auto; margin-bottom: 6px; border-radius: 12px; transition: transform .25s; }
+@media (hover: hover) { .kathar li:hover img { transform: translateY(-4px); } }
+@media (max-width: 900px) {
+  .kathar ul { margin-inline: -16px; padding: 0 16px 8px; overflow-x: auto; scroll-snap-type: x proximity; scroll-padding-inline: 16px; overscroll-behavior-x: contain; }
+  .kathar li { flex: none; width: 148px; scroll-snap-align: start; }
+  .kathar li.wide { width: 222px; }
+}
+
+/* The logo: the letters are drawn one after the other, then day and night go by in ठ */
+.kathar-logo { overflow: visible; }
+.kathar-logo .moon { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .kathar-logo .ink path { animation: ink .6s ease-out var(--d) backwards; }
+  .kathar-logo .day { animation: day 14s ease-in-out 1.2s infinite both; }
+  .kathar-logo .sun { animation: sun 14s ease-in-out 1.2s infinite both; }
+  .kathar-logo .moon { animation: moon 14s ease-in-out 1.2s infinite both; }
+  .brand-link span { animation: name .6s ease-out 1.3s backwards; }
+  .brand-link:hover .ink { animation: hop .5s ease-out; }
+}
+@keyframes ink { 0% { opacity: 0; stroke-dasharray: 1 1; stroke-dashoffset: 1; } 1% { opacity: 1; } 100% { opacity: 1; stroke-dasharray: 1 1; stroke-dashoffset: 0; } }
+@keyframes day { 0%, 100% { opacity: 0; } 12%, 58% { opacity: 1; } 70% { opacity: 0; } }
+@keyframes sun { 0%, 100% { transform: translateY(36px); } 12%, 56% { transform: none; } 68% { transform: translateY(36px); } }
+@keyframes moon { 0%, 66% { opacity: 1; transform: translateY(34px); } 76%, 92% { opacity: 1; transform: none; } 100% { opacity: 1; transform: translateY(34px); } }
+@keyframes name { from { opacity: 0; transform: translateX(-8px); } }
+@keyframes hop { 40% { transform: translateY(-6px); } }
 .toasts { position: fixed; left: 0; right: 0; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 60; display: grid; justify-items: center; gap: 8px; pointer-events: none; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
 .toast { pointer-events: auto; display: flex; align-items: center; gap: 14px; background: var(--ink); color: var(--bg); padding: 11px 16px; border-radius: 8px; box-shadow: var(--shadow); max-width: 100%; animation: pop .18s ease-out; }
 .toast a, .toast button { color: var(--tag); font-weight: 700; background: none; border: 0; padding: 0; text-decoration: underline; }
@@ -398,7 +426,7 @@ textarea { min-height: 90px; resize: vertical; }
 @media (max-width: 480px) {
   .masthead .wrap { column-gap: 8px; }
   .brand-link { font-size: 1.15rem; gap: 6px; }
-  .brand-link svg { width: 74px; height: 28px; }
+  .brand-link svg { width: 84px; height: 32px; }
   .actions { gap: 0; }
   .icon-btn { width: 36px; height: 36px; }
   .icon-btn svg { width: 22px; height: 22px; }
