@@ -135,7 +135,7 @@ function toast(msg, link) {
    The owner's token comes with the Google sign-in (auth.js). With it the owner changes products and sees the orders. */
 const ownerToken = () => { try { return localStorage.getItem("bz:ownerToken") || ""; } catch (e) { return ""; } };
 async function api(path, opts = {}) {
-  const headers = { "Content-Type": "application/json" }, t = ownerToken();
+  const headers = opts.body ? { "Content-Type": "application/json" } : {}, t = ownerToken(); // without extra headers the browser asks once, not twice
   if (t) headers.Authorization = "Bearer " + t;
   const signal = AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined; // no answer: give up after 20 s
   const res = await fetch(API_URL + "/api" + path, { ...opts, headers, signal });
@@ -155,13 +155,17 @@ const saveSrvAdded = () => {
   catch (e) { try { localStorage.removeItem("bz:srvAdded"); } catch (x) { /* blocked */ } /* full: they load from the server again */ }
 };
 /* What the owner adds, changes or deletes, and what other shoppers buy (the stock), shows up here too. The server's "rev" number
-   goes up at every change; only then are the products fetched again. */
+   goes up at every change; only then are the products fetched again. Usually the server sends the news by itself (goLive). */
 async function syncShop() {
   let news;
   try {
     if ((await api("/products/state")).rev === shopRev) return;
     news = await api("/products/added");
   } catch (e) { return; /* server off: keep the last list */ }
+  showNews(news);
+}
+/* news = {rev, products}, as the server sends it */
+function showNews(news) {
   const ids = new Set(news.products.map(j => j.id));
   P.filter(p => !ids.has(p.id)).forEach(p => unlist(p.id));
   news.products.forEach(j => {
@@ -172,9 +176,29 @@ async function syncShop() {
   save("cart"); updateCounts();
   shopRev = news.rev;
   saveSrvAdded();
+  if (route.name === "customers") { loadOrders(); return; } // the owner sees a new order at once
   const typing = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
-  if (!typing && route.name !== "sell" && route.name !== "customers") rerender(); // don't wipe a half-filled form
+  const halfFilled = $$("#main form input, #main form textarea").some(el => el.value !== el.defaultValue);
+  if (!typing && !halfFilled && route.name !== "sell") rerender(); // don't wipe a half-filled form
 }
+
+/* The open line to the server (cloud/src/live.js): it sends every change at once, so nobody has to reload.
+   Only while the store is on screen; it opens again by itself when it breaks. */
+let live = null, liveWait = 1000;
+function goLive() {
+  if (live || document.hidden) return;
+  const ws = live = new WebSocket(API_URL.replace(/^http/, "ws") + "/api/live");
+  ws.onopen = () => { liveWait = 1000; syncShop(); }; // what changed before the line was open
+  ws.onmessage = e => { const news = JSON.parse(e.data); if (news.rev > shopRev) showNews(news); };
+  ws.onclose = () => {
+    if (live !== ws) return;
+    live = null;
+    setTimeout(goLive, liveWait * (1 + Math.random())); // not all stores in the same moment
+    liveWait = Math.min(liveWait * 2, 60000);
+  };
+}
+function stopLive() { const ws = live; live = null; if (ws) ws.close(); }
+
 function serverError(e) {
   if (e.status === 401) { try { localStorage.removeItem("bz:ownerToken"); } catch (x) { /* blocked */ } return t("Please sign in with Google again as the owner."); }
   return e.status ? t("The shop server could not do that (error {n}).", { n: e.status }) : t("Can't reach the shop server. Check the internet, then try again.");

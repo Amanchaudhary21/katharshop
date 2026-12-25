@@ -189,7 +189,7 @@ function savedNote(p, old) {
   if (old) go("/sell"); else rerender("#sellTitle");
 }
 
-/* With the shop server: the product is saved in its database, and every shopper's store picks it up within a minute (syncShop) */
+/* With the shop server: the product is saved in its database, and every shopper's store shows it at once (goLive in core.js) */
 async function saveToServer(item) {
   if (!ownerToken()) { toast(t("Sign in with Google again first, then save the item.")); return; }
   const btn = $('#sellForm button[type="submit"]'), old = editing;

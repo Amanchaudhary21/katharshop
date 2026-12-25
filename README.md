@@ -85,6 +85,7 @@ katharshop/
 │   ├── src/
 │   │   ├── worker.js        Cloudflare starts here: sends /api calls to api.js, and shows a small "it works" page
 │   │   ├── api.js           the shop API at /api: owner sign-in, products, photos, orders
+│   │   ├── live.js          tells every open store at once when something changed
 │   │   ├── d1-store.js      the D1 database (plain SQL): the tables and every query
 │   │   └── departments.js   the department list, copied from public/js/core/data.js (made by itself, don't edit)
 │   ├── scripts/
@@ -185,7 +186,7 @@ With neither a server nor a number, checkout says the shop can't take orders rig
 
 Every product card shows how many are left in stock ("12 left in stock"). From 5 down it turns orange:
 "Only 3 left in stock". The product page and the cart show the number too. With the shop server it goes down by itself
-with every order, for every shopper within a minute.
+with every order, and every open store shows it at once.
 
 ## Signing in
 
@@ -255,7 +256,7 @@ It is always on (your laptop can be off), needs **no credit card**, and the free
    The note on the **Sell an item** page is green: **Saved online**.
 
 From then on every product the owner adds is saved in the online database with its photo, and every shopper's store
-shows it within a minute (straight away on their next visit). Deleting works the same way, for everyone.
+shows it at once, without reloading. Deleting works the same way, for everyone.
 You can run `deploy-cloud.bat` again any time, for example after the server's code changed.
 Your products stay.
 
@@ -282,8 +283,8 @@ orders, at most 20 an hour from one internet address. Only the live sites and `s
 may call the server from a browser.
 
 **The free plan** (Cloudflare's numbers in November 2026; they can change): the Worker may answer 100,000 requests a day;
-D1 may read 5 million rows and write 100,000 rows a day and keep 5 GB. Every open store page asks for changes once a minute,
-only while it is on screen. If a day's limit were ever used up, the live site still opens and shows the products it saw last,
+D1 may read 5 million rows and write 100,000 rows a day and keep 5 GB. Every store page on screen keeps one open line (a WebSocket to a
+Durable Object, also 100,000 requests a day); the server sends changes down that line, so waiting pages cost nothing. If a day's limit were ever used up, the live site still opens and shows the products it saw last,
 and everything works again after midnight UTC. Nothing is lost.
 
 **Looking at the data, and backups.** In the `cloud` folder:

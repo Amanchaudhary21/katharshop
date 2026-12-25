@@ -176,10 +176,12 @@ if (justReloaded) {
   }, 0), { once: true });
 }
 if (justSignedIn && USER) toast(t("Welcome, {name}! You are signed in.", { name: USER.first || USER.email }));
-/* the newest products and stock: now, when the tab is shown again, and once a minute while the store is on screen
-   (not more often: the free server answers 100,000 questions a day) */
+/* The newest products and stock: now, whenever the store is opened again, and at once when something changes (goLive).
+   The question every 5 minutes is only a safety net. */
 if (API_URL) {
-  syncShop();
-  setInterval(() => { if (!document.hidden) syncShop(); }, 60000);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) syncShop(); });
+  syncShop(); goLive();
+  document.addEventListener("visibilitychange", () => { if (document.hidden) stopLive(); else { syncShop(); goLive(); } });
+  addEventListener("pageshow", e => { if (e.persisted) { stopLive(); syncShop(); goLive(); } }); // back from another page
+  addEventListener("online", () => { stopLive(); goLive(); });
+  setInterval(() => { if (!document.hidden) { syncShop(); goLive(); } }, 300000);
 }

@@ -4,7 +4,8 @@
    stays on GitHub Pages; this server keeps the products the owner adds (so every shopper sees them) and the orders,
    in a free D1 database.
 
-   Settings (wrangler.jsonc, and one secret):
+   Settings (wrangler.jsonc):
+     LIVE            the open lines to the stores (live.js)
      DB              the D1 database (made by itself the first time you run "npm run deploy")
      OWNER_EMAILS    who may change the shop and see the orders (the owner's Gmail)
      CORS_ORIGINS    the web addresses of the store that may call this server
@@ -12,14 +13,21 @@
    ================================================================== */
 import { handleApi } from "./api.js";
 import { D1Store } from "./d1-store.js";
+export { Live } from "./live.js";
 
 const html = body => `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Katharshop shop server</title>
 <style>body{font:16px/1.5 system-ui,sans-serif;max-width:34rem;margin:12vh auto;padding:0 1rem;color:#1f2933}code{background:#eef1f4;padding:.1em .35em;border-radius:4px}</style>
 ${body}</html>`;
 
+/** sends the newest products to every open store: the same as GET /api/products/added */
+async function tellStores(env, store) {
+  const list = await handleApi(new Request("https://shop/api/products/added"), env, store);
+  await env.LIVE.getByName("shop").send(await list.text());
+}
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
 
     if (pathname === "/api" || pathname.startsWith("/api/")) {
@@ -27,7 +35,17 @@ export default {
         return new Response(JSON.stringify({ error: "The database is not connected. Run: npm run deploy (in the cloud folder)." }),
           { status: 503, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
       }
-      return handleApi(request, env, new D1Store(env.DB));
+      if (pathname === "/api/live") { // an open store wants to hear about changes at once
+        const origin = request.headers.get("Origin") || "";
+        if (request.headers.get("Upgrade") !== "websocket") return new Response("WebSocket only", { status: 426 });
+        if (!env.CORS_ORIGINS.split(",").includes(origin)) return new Response("Not allowed", { status: 403 });
+        return env.LIVE.getByName("shop").fetch(request);
+      }
+      const store = new D1Store(env.DB);
+      const answer = await handleApi(request, env, store);
+      const changed = ["POST", "PUT", "DELETE"].includes(request.method) && answer.ok && /^\/api\/(products|orders)/.test(pathname);
+      if (changed) ctx.waitUntil(tellStores(env, store).catch(e => console.error("live:", e))); // the answer doesn't wait for it
+      return answer;
     }
 
     /* the server's own address in a browser: a small "it works" page */

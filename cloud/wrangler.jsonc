@@ -16,6 +16,10 @@
     { "binding": "DB", "database_name": "katharshop" }
   ],
 
+  // The open lines to the stores (src/live.js), so that changes show at once. In the free plan too.
+  "durable_objects": { "bindings": [{ "name": "LIVE", "class_name": "Live" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Live"] }],
+
   "vars": {
     // Only this Gmail may change the products and see the orders (more: "a@gmail.com,b@gmail.com")
     "OWNER_EMAILS": "amanecdy@gmail.com",

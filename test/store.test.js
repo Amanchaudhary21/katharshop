@@ -422,6 +422,26 @@ test("the filter panel has only Category and Price (no customer rating or availa
   assert.deepEqual(Object.keys(plain(openStore().run("fresh('x')"))).sort(), ["band", "cat", "key", "max", "min", "sort"]);
 });
 
+test("live: the server's message shows a new product at once; an old message is ignored; a broken line opens again, a hidden store closes it", () => {
+  const s = withServer(() => [200, { rev: 0 }], []);
+  const lines = [], timers = [];
+  s.run("this").WebSocket = class { constructor(url) { this.url = url; lines.push(this); } close() { this.closed = true; this.onclose(); } };
+  s.run("this").setTimeout = f => { timers.push(f); };
+  s.run("goLive(); goLive()");
+  assert.deepEqual(lines.map(l => l.url), [WORKER.replace("https", "wss") + "/api/live"], "one line only");
+  lines[0].onmessage({ data: JSON.stringify({ rev: 7, products: [online(1001)] }) });
+  assert.deepEqual(plain(s.run("P.map(p => p.id)")), [1001]);
+  assert.equal(s.run("redrawn"), 1);
+  lines[0].onmessage({ data: JSON.stringify({ rev: 6, products: [] }) });
+  assert.equal(s.run("P.length"), 1);
+  lines[0].onclose();
+  timers.pop()();
+  assert.equal(lines.length, 2);
+  s.run("stopLive()");
+  assert.equal(lines[1].closed, true);
+  assert.equal(timers.length, 0, "closed on purpose: it does not open by itself");
+});
+
 /* ---------- cart, wish list, totals ---------- */
 test("cart: never more than the stock or 10, out-of-stock items can't be added, counts update", () => {
   const s = withProducts([saved(1001, 10, { stock: 3 }), saved(1002, 20), saved(1003, 5, { stock: 0 })]);
