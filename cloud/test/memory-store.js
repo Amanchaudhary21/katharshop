@@ -6,6 +6,8 @@ export class MemoryStore {
     this.placed = [];
     this.sessions = new Map();
     this.counts = new Map();
+    this.devices = new Map();
+    this.settings = new Map();
     this.lastId = this.lastOrder = 1000;
     this.changes = 1;
   }
@@ -50,6 +52,11 @@ export class MemoryStore {
     this.counts.set(ip, { ...c, count: c.count + 1 });
     return c.count + 1;
   }
+  async pushes() { return [...this.devices.values()]; }
+  async addPush({ endpoint, keys }) { this.devices.set(endpoint, { endpoint, keys }); }
+  async dropPush(endpoint) { this.devices.delete(endpoint); }
+  async setting(name) { return this.settings.get(name) ?? null; }
+  async addSetting(name, value) { if (!this.settings.has(name)) this.settings.set(name, value); }
   async ownerEmailFor(hash, now) {
     const s = this.sessions.get(hash);
     return s && s.expires > now ? s.email : null;

@@ -1,7 +1,7 @@
 /* ==================================================================
    data.js - Money, departments, home page banners,
    and where the products come from (the shop server's database).
-   (file 3 of 13; the load order is at the bottom of index.html)
+   (file 3 of 14; the load order is at the bottom of index.html)
    ================================================================== */
 
 /* ---------- Store settings (edit freely) ---------- */

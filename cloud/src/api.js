@@ -21,6 +21,9 @@
      GET    /api/orders              the newest orders, with the customers' names, phones and addresses
      POST   /api/orders/{id}/status  {"status": "done"} or {"status": "cancelled"} (the items go back into the stock)
 
+     GET    /api/push/key            {key}: what a browser needs to turn on notifications
+     POST   /api/push                the owner's phone or computer wants a notification for every order (push.js)
+
    Every answer is JSON. A problem is answered like {"error": "Enter a price above 0."}.
 
    The photos and videos: a product does not carry them, only their links, like "/api/media/3f2a...". That keeps the list small, so it is fast
@@ -32,6 +35,7 @@
    ================================================================== */
 import { DEPARTMENTS } from "./departments.js";
 import { PART } from "./media-files.js";
+import { goodSubscription, publicKey, sendPush } from "./push.js";
 
 export const MAX_BODY = 2 * 1024 * 1024;       // 2 MB
 export const MAX_PHOTO = 1_500_000;            // a data: address; the Sell page shrinks photos to 600 px (about 100 KB)
@@ -188,6 +192,8 @@ async function route(request, cfg, store, now, cors, googleKeys) {
   else if (method === "PUT" && (m = /^\/api\/media\/([0-9a-f]{32})\/(\d{1,3})\/(\d{1,3})$/.exec(path))) handler = () => saveMediaPart(m[1], Number(m[2]), Number(m[3]), request, cfg, store, now, cors);
   else if (method === "GET" && path === "/api/orders") handler = () => listOrders(request, cfg, store, now, cors);
   else if (method === "POST" && (m = /^\/api\/orders\/(KS-\d{1,12})\/status$/.exec(path))) handler = () => setOrderStatus(m[1], request, cfg, store, now, cors);
+  else if (method === "GET" && path === "/api/push/key") handler = () => pushKey(request, cfg, store, now, cors);
+  else if (method === "POST" && path === "/api/push") handler = () => addPushDevice(request, cfg, store, now, cors);
   if (!handler) throw new ApiError(404, "Not found");
 
   await store.setUp(); // the first time: makes the database tables
@@ -489,4 +495,24 @@ async function setOrderStatus(id, request, cfg, store, now, cors) {
   if (!["new", "done", "cancelled"].includes(status)) throw new ApiError(400, "Unknown status.");
   if (!(await store.setOrderStatus(id, status))) throw new ApiError(409, "This order was cancelled, or does not exist.");
   return reply(200, { id, status }, cors);
+}
+
+/* ---------- notifications for the owner (push.js sends them; worker.js starts that after an order) ---------- */
+
+async function pushKey(request, cfg, store, now, cors) {
+  await requireOwner(request, cfg, store, now);
+  return reply(200, { key: await publicKey(store) }, cors);
+}
+/** Remembers the device after a first message has really gone out to it */
+async function addPushDevice(request, cfg, store, now, cors) {
+  await requireOwner(request, cfg, store, now);
+  const { endpoint, keys } = await readBody(request), device = { endpoint, keys: { p256dh: text(keys?.p256dh), auth: text(keys?.auth) } };
+  if (!goodSubscription(device)) throw new ApiError(400, "This device can't get notifications.");
+  const status = await sendPush(store, device, { hello: true }, now);
+  if (status >= 300) {
+    console.error("push:", status);
+    throw new ApiError(502, "The notification could not be sent.");
+  }
+  await store.addPush(device);
+  return reply(201, { on: true }, cors);
 }

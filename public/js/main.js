@@ -1,7 +1,7 @@
 /* ==================================================================
    main.js - Starts the store: menus, search box, dark-mode button and click handling.
    This file must load last.
-   (file 13 of 13; the load order is at the bottom of index.html)
+   (file 14 of 14; the load order is at the bottom of index.html)
    ================================================================== */
 
 /* ---------- Start-up: menus, search, theme, page-wide events ---------- */
@@ -145,9 +145,9 @@ const justReloaded = (() => { try { const v = sessionStorage.getItem("bz:reloade
 if (justReloaded && "scrollRestoration" in history) history.scrollRestoration = "manual"; // start at the top, not where you were
 
 
-/* The header: only the owner gets the "Sell an item" button. A signed-in shopper gets the account menu, and checkout starts
+/* The header: only the owner gets the "Sell an item" button and the bell (notices.js). A signed-in shopper gets the account menu, and checkout starts
    with their name. A guest gets a "Sign in" button (Google). */
-if (!IS_OWNER) $('.icon-btn[href="#/sell"]').remove();
+if (IS_OWNER) mountBell(); else $('.icon-btn[href="#/sell"]').remove();
 if (USER) {
   CO.name = fullName(USER);
   mountAccountMenu();

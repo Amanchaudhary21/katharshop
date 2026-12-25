@@ -915,6 +915,48 @@ test("the form: one column with everything in order; the photos can be taken awa
   assert.match(page, /<video src="[^"]*m3#t=0\.1" controls playsinline/);
 });
 
+test("the bell and the notification page: who ordered what, new ones counted until the owner has looked", async () => {
+  const to = { name: "<b>Ram</b>", phone: "9812345678", address: "Kathmandu", note: "Ring twice" };
+  const orders = [{ id: "KS-1001", created: 1800000000000, status: "new", to, items: [{ id: 1001, title: "Vase", q: 2, price: rs(1000) }] }];
+  const s = ownerShop(() => [200, { orders }], [saved(1001, rs(1000))]);
+  s.run("route = { name: 'home' }");
+  await s.run("loadNotices()");
+  s.el("#noticeCount"); await s.run("loadNotices()");
+  assert.equal(s.text("#noticeCount"), "1");
+  assert.equal(s.run("toasts.length"), 0, "orders from before the store was opened make no pop-up");
+  orders.unshift({ ...orders[0], id: "KS-1002", created: 1800000100000 });
+  await s.run("loadNotices()");
+  assert.equal(s.text("#noticeCount"), "2");
+  assert.match(s.run("toasts[0]"), /New order from .*Ram.*2,000/);
+  assert.match(s.run("VIEWS.notices().html"), /id="noList"/);
+  s.run("route = { name: 'notices' }");
+  await s.run("loadNotices()");
+  const html = s.el("#noList").innerHTML;
+  for (const part of ["&lt;b&gt;Ram&lt;/b&gt; ordered", "Vase × 2", "रू 2,000", "9812345678", "Kathmandu", "Ring twice", "KS-1002", "https://wa.me/9779812345678"]) assert.ok(html.includes(part), part);
+  assert.equal((html.match(/notice fresh/g) || []).length, 2);
+  assert.equal(s.text("#noticeCount"), "", "seen");
+  const shopper = withServer(() => [200, { orders }], []);
+  await shopper.run("loadNotices()");
+  assert.equal(shopper.asked.length, 0, "a shopper's store never asks for orders");
+  assert.doesNotMatch(shopper.run("VIEWS.notices().html"), /noList/);
+});
+
+test("sw.js: a new order becomes a message with everything in it, and a press opens the notification page", async () => {
+  const sw = fs.readFileSync(path.join(PUBLIC, "sw.js"), "utf8"), on = {}, shown = [], opened = [];
+  const self = { addEventListener: (n, f) => { on[n] = f; }, registration: { scope: "https://x.test/katharshop/", showNotification: async (...a) => { shown.push(a); } }, clients: { matchAll: async () => [], openWindow: async u => { opened.push(u); } } };
+  vm.runInNewContext(sw, { self, URL, location: { origin: "https://x.test" } });
+  assert.equal(Number(/const RATE = ([\d.]+)/.exec(sw)[1]), openStore().run("CURRENCIES.ne.rate"));
+  const push = d => on.push({ data: { json: () => d }, waitUntil() {} });
+  push({ id: "KS-1001", name: "Ram", phone: "9812345678", address: "Kathmandu", note: "", items: [{ title: "Vase", q: 2 }], more: 0, lines: [[rs(1000), 2]] });
+  assert.match(shown[0][0], /Ram · रू 2,000/);
+  assert.match(shown[0][1].body, /Vase × 2\n.*9812345678\n.*Kathmandu$/);
+  push({ hello: true });
+  assert.equal(shown.length, 2);
+  let done; on.notificationclick({ notification: { close() {} }, waitUntil: p => { done = p; } });
+  await done;
+  assert.deepEqual(opened, ["https://x.test/katharshop/#/notices"]);
+});
+
 test("Sell form rules", () => {
   const s = openStore({ email: OWNER }), R = s.run("SELL_RULES");
   s.el("#sl_price").value = "100";

@@ -1,7 +1,7 @@
 /* ==================================================================
    account.js - The account menu in the header (the round avatar) and
    the "Your profile" page with every detail of the signed-in account.
-   (file 12 of 13; the load order is at the bottom of index.html)
+   (file 13 of 14; the load order is at the bottom of index.html)
    ================================================================== */
 
 const fullName = u => [u.first, u.last].filter(Boolean).join(" ");
@@ -17,7 +17,7 @@ function mountAccountMenu() {
       <a href="#/account">${t("Your profile")}</a>
       <a href="#/orders">${t("Your orders")}</a>
       <a href="#/wishlist">${t("Wish list")}</a>
-      ${IS_OWNER ? `<a href="#/customers">${t("Customer orders")}</a><a href="#/sell">${t("Sell an item")}</a>` : ""}
+      ${IS_OWNER ? `<a href="#/notices">${t("Notifications")}</a><a href="#/customers">${t("Customer orders")}</a><a href="#/sell">${t("Sell an item")}</a>` : ""}
     </nav>
     <button type="button" class="um-out" data-act="signout">${t("Sign out")}</button>
   </div>`);
@@ -45,7 +45,8 @@ function mountSignInButton() {
 ACT.signin = el => openSignIn({ reason: el.dataset.reason });
 ACT.signinclose = () => closeSignIn();
 /* Signing out leaves the store open as a guest. The colour theme stays as it was. */
-ACT.signout = () => {
+ACT.signout = async () => {
+  if (IS_OWNER) await Promise.race([pushOff().catch(() => {}), new Promise(r => setTimeout(r, 2000))]); // no more customers' details on this device
   try { const th = localStorage.getItem(KEY + "theme"); if (th) localStorage.setItem("bz:theme", th); else localStorage.removeItem("bz:theme"); } catch (e) { /* blocked */ }
   AUTH.end(); location.hash = "#/"; location.reload();
 };

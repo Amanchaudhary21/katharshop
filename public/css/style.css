@@ -441,12 +441,17 @@ textarea { min-height: 90px; resize: vertical; }
 /* Your own items: real photos, and the "Sell an item" page */
 .art.photo { background: #fff; }
 .art.photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.sell-form { max-width: 640px; margin-inline: auto; gap: 16px; }
+.sell-form { gap: 16px; }
 .after-price { font-size: 1.5rem; font-weight: 800; color: var(--good); }
-.media-edit { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; }
+/* the photos use the whole width: two big boxes when empty, then the main photo on top and the others below */
+.media-edit { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.media-edit:not(:has(.media-tile)) { grid-template-columns: 2fr 1fr; }
+.media-edit:not(:has(.media-tile)) .media-add { aspect-ratio: auto; min-height: 240px; font-size: 1.05rem; }
 .media-edit[inert] { opacity: .6; }
 .media-tile, .media-add { position: relative; aspect-ratio: 1 / 1; border-radius: 10px; overflow: hidden; background: var(--surface-2); }
 .media-tile img, .media-tile video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.media-tile:first-child { grid-column: 1 / -1; aspect-ratio: auto; height: clamp(230px, 40vw, 440px); }
+.media-tile:first-child img { object-fit: contain; }
 .media-tile .tag { position: absolute; inset: auto 0 0; min-height: 26px; padding: 3px 4px; border: 0; background: rgba(0, 0, 0, .65); color: #fff; font-size: .75rem; text-align: center; }
 .media-tile .tag.main { background: var(--tag); color: var(--on-tag); font-weight: 700; }
 .media-tile .x { position: absolute; top: 4px; right: 4px; width: 32px; height: 32px; border: 0; border-radius: 50%; background: rgba(0, 0, 0, .65); color: #fff; font-size: 20px; line-height: 1; }
@@ -455,8 +460,9 @@ textarea { min-height: 90px; resize: vertical; }
 .media-add svg { width: 26px; height: 26px; fill: none; color: var(--muted); }
 .field:has(#sl_photo:focus-visible) [for="sl_photo"], .field:has(#sl_video:focus-visible) [for="sl_video"] { outline: 3px solid var(--focus); outline-offset: 2px; }
 
-/* Product page: many photos and videos */
+/* Product page: many photos and videos. The whole photo shows, also a wide one. */
 .gallery { min-width: 0; }
+.gallery .art.photo img { object-fit: contain; }
 .shots { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; border-radius: 10px; overscroll-behavior-x: contain; }
 .shots::-webkit-scrollbar { display: none; }
 .shots .art { flex: 0 0 100%; scroll-snap-align: start; scroll-snap-stop: always; border-radius: 0; }
@@ -465,6 +471,24 @@ textarea { min-height: 90px; resize: vertical; }
 .thumbs button { width: 52px; height: 52px; padding: 0; border: 2px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surface-2); }
 .thumbs button[aria-current="true"] { border-color: var(--accent); }
 .thumbs img { display: block; width: 100%; height: 100%; object-fit: cover; }
+@media (max-width: 720px) { /* on a phone from edge to edge */
+  .media-edit { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .media-edit:not(:has(.media-tile)) { grid-template-columns: minmax(0, 1fr); }
+  .media-edit:not(:has(.media-tile)) .media-add { min-height: 170px; }
+  .sell-form, .gallery { margin-inline: -16px; }
+  .sell-form { border-inline: 0; border-radius: 0; }
+  .gallery .art, .shots { border-radius: 0; }
+  .thumbs { padding-inline: 16px; }
+}
+
+/* The owner's notifications */
+.notice { display: grid; gap: 8px; overflow-wrap: anywhere; }
+.notice.fresh { border-left: 5px solid var(--accent); }
+.notice-head b { font-size: 1.1rem; }
+.notice-head .muted { margin-left: auto; font-size: .85rem; }
+.notice dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin: 0; }
+.notice dt { color: var(--muted); }
+.notice dd { margin: 0; }
 
 /* Sign-in pop-up (a <dialog>, see signInHtml in auth.js). The "Sign in" button in the header opens it, and so does
    "Go to checkout" for a guest. On top: a small picture of the bazaar at sunrise (img/bg/bazaar.svg, with the prayer

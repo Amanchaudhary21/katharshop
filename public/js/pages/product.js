@@ -1,6 +1,6 @@
 /* ==================================================================
    product.js - The single product page and customer reviews.
-   (file 8 of 13; the load order is at the bottom of index.html)
+   (file 8 of 14; the load order is at the bottom of index.html)
    ================================================================== */
 
 /* ---------- Product page ---------- */

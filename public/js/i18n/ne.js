@@ -1,5 +1,5 @@
 /* ne.js - नेपाली (Nepali). English text -> Nepali. Keep {words} in braces as they are.
-   (file 2 of 13; the load order is at the bottom of index.html) */
+   (file 2 of 14; the load order is at the bottom of index.html) */
 I18N.ne = {
   // ---------- page frame, menus, footer ----------
   "Skip to content": "मुख्य भागमा जानुहोस्",
@@ -230,6 +230,24 @@ I18N.ne = {
   "Enter a price above 0.": "० भन्दा बढी मूल्य लेख्नुहोस्।",
   "Enter a whole number, like 10.": "१० जस्तो पूर्ण संख्या लेख्नुहोस्।",
   "You can still shop everything in the store.": "तपाईं अझै पसलका सबै सामान किन्न सक्नुहुन्छ।",
+  "Notifications": "सूचना",
+  "Phone": "फोन",
+  "Notifications: {n} new": "सूचना: {n} नयाँ",
+  "New order from {name}: {amount}": "{name} को नयाँ अर्डर: {amount}",
+  "{name} ordered": "{name} ले अर्डर गर्नुभयो",
+  "No orders yet. When somebody orders, it shows here at once.": "अहिलेसम्म अर्डर छैन। कसैले अर्डर गर्नेबित्तिकै यहाँ देखिन्छ।",
+  "Notifications are on for this device": "यो फोन वा कम्प्युटरमा सूचना खुला छ",
+  "You get a message when somebody orders, also when the shop is closed.": "कसैले अर्डर गर्दा खबर आउँछ, एप बन्द हुँदा पनि।",
+  "Turn off": "बन्द गर्नुहोस्",
+  "Notifications while the shop is closed": "एप बन्द हुँदा पनि सूचना",
+  "On an iPhone, first press Share, then Add to Home Screen. Open the shop from that icon and come back here.": "iPhone मा पहिले Share थिचेर Add to Home Screen गर्नुहोस्। त्यो आइकनबाट पसल खोलेर फेरि यहाँ आउनुहोस्।",
+  "This browser can't do that. Try Chrome or Edge.": "यो ब्राउजरमा मिल्दैन। Chrome वा Edge प्रयोग गर्नुहोस्।",
+  "Notifications are blocked on this device": "यहाँ सूचना रोकिएको छ",
+  "Allow notifications for this site in the device's settings, then open this page again.": "फोन वा ब्राउजरको सेटिङमा यो साइटको सूचनालाई अनुमति दिनुहोस्, अनि यो पेज फेरि खोल्नुहोस्।",
+  "Get a message for every order": "हरेक अर्डरको खबर पाउनुहोस्",
+  "Also when the shop is closed. Press the button on each phone or computer where you want it.": "एप बन्द हुँदा पनि आउँछ। जुन फोन वा कम्प्युटरमा चाहिन्छ, त्यहाँ यो बटन थिच्नुहोस्।",
+  "Turn on notifications": "सूचना खोल्नुहोस्",
+  "Notifications could not be turned on here.": "यहाँ सूचना खोल्न सकिएन।",
   "Photos and videos": "फोटो र भिडियो",
   "Add photos": "फोटो थप्नुहोस्",
   "Add videos": "भिडियो थप्नुहोस्",

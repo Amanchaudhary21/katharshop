@@ -1,6 +1,6 @@
 /* ==================================================================
    home.js - Home page, product lists, search results and filters.
-   (file 7 of 13; the load order is at the bottom of index.html)
+   (file 7 of 14; the load order is at the bottom of index.html)
    ================================================================== */
 
 /* ---------- Home ---------- */

@@ -14,6 +14,7 @@
    ================================================================== */
 import { handleApi } from "./api.js";
 import { D1Store } from "./d1-store.js";
+import { tellOwner } from "./push.js";
 export { Live } from "./live.js";
 export { Media } from "./media.js";
 
@@ -47,6 +48,8 @@ export default {
       const answer = await handleApi(request, env, store);
       const changed = ["POST", "PUT", "DELETE"].includes(request.method) && answer.ok && /^\/api\/(products|orders)/.test(pathname);
       if (changed) ctx.waitUntil(tellStores(env, store).catch(e => console.error("live:", e))); // the answer doesn't wait for it
+      if (request.method === "POST" && pathname === "/api/orders" && answer.status === 201) // a new order (200 = the same one sent again)
+        ctx.waitUntil(answer.clone().json().then(order => tellOwner(store, order)).catch(e => console.error("push:", e)));
       return answer;
     }
 

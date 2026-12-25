@@ -86,6 +86,7 @@ katharshop/
 │   │   ├── worker.js        Cloudflare starts here: sends /api calls to api.js, and shows a small "it works" page
 │   │   ├── api.js           the shop API at /api: owner sign-in, products, photos, orders
 │   │   ├── live.js          tells every open store at once when something changed
+│   │   ├── push.js          sends the owner a notification for every order
 │   │   ├── media.js         where the photos and videos are kept (with media-files.js)
 │   │   ├── d1-store.js      the D1 database (plain SQL): the tables and every query
 │   │   └── departments.js   the department list, copied from public/js/core/data.js (made by itself, don't edit)
@@ -274,7 +275,7 @@ then put the address in `data.js` as above. `https://your-server-address/api/hea
 
 **How it works.** `worker.js` receives every request; `api.js` answers the addresses the store calls
 (the list is at the top of that file); `d1-store.js` keeps the data in small tables (`products`, `orders`,
-`owner_sessions`, `order_counts`, `counters`; made by themselves). The product list carries each photo as a link and not as
+`owner_sessions`, `order_counts`, `counters`, `push_devices`, `settings`; made by themselves). The product list carries each photo as a link and not as
 a long text, so the list stays small and fast. A photo is kept by the visitor's browser for a year.
 The photos and videos are kept in a Durable Object (5 GB free), and deleted when no product uses them any more.
 

@@ -1,6 +1,6 @@
 /* ==================================================================
    core.js - Helpers, the saved cart and wish list, price maths, and the page switcher (router).
-   (file 6 of 13; the load order is at the bottom of index.html)
+   (file 6 of 14; the load order is at the bottom of index.html)
    ================================================================== */
 
 /* ---------- Core: helpers, saved state, cart maths, router ---------- */
@@ -178,7 +178,9 @@ function showNews(news) {
   save("cart"); updateCounts();
   shopRev = news.rev;
   saveSrvAdded();
-  if (route.name === "customers") { loadOrders(); return; } // the owner sees a new order at once
+  loadNotices(); // the owner sees a new order at once
+  if (route.name === "customers") { loadOrders(); return; }
+  if (route.name === "notices") return;
   const typing = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
   const halfFilled = $$("#main form input, #main form textarea").some(el => el.value !== el.defaultValue);
   const watching = $$("#main video").some(v => !v.paused);
@@ -256,7 +258,7 @@ function parse(path) {
   if (a === "s") return { name: "list", mode: "search", q: b || "", cat: q.get("cat") || "" };
   if (a === "p" && b) return { name: "product", id: Number(b) };
   if (a === "sell") return { name: "sell", title: q.get("name") || "", cat: q.get("cat") || "", edit: Number(q.get("edit")) || 0 };
-  if (["cart", "checkout", "orders", "wishlist", "account", "customers"].includes(a)) return { name: a };
+  if (["cart", "checkout", "orders", "wishlist", "account", "customers", "notices"].includes(a)) return { name: a };
   if (a === "done" && b) return { name: "done", id: b };
   return { name: "home" };
 }

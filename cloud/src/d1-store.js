@@ -11,6 +11,8 @@
                      "photoV" = when the photo was last changed (it is in the photo's link).
      orders          what shoppers ordered: name, phone, address, the items (with the price they had) and the status
      owner_sessions  the owner's sign-ins (a hash of the token -> email, and when it ends)
+     push_devices    the owner's phones and computers that want a notification for every order (push.js)
+     settings        "push_keys": the shop's own keys for those notifications
      order_counts    orders per internet address in the last hour (against false orders)
      counters        "last_id": the last product number given. Numbers are never used twice, so a shopper
                      whose phone still remembers a deleted product can't mix it up with a new one.
@@ -58,6 +60,14 @@ const SCHEMA = [
      ip TEXT PRIMARY KEY,
      count INTEGER NOT NULL,
      first INTEGER NOT NULL
+   )`,
+  `CREATE TABLE IF NOT EXISTS push_devices (
+     endpoint TEXT PRIMARY KEY,
+     keys TEXT NOT NULL
+   )`,
+  `CREATE TABLE IF NOT EXISTS settings (
+     name TEXT PRIMARY KEY,
+     value TEXT NOT NULL
    )`,
   `CREATE TABLE IF NOT EXISTS counters (
      name TEXT PRIMARY KEY,
@@ -216,6 +226,27 @@ export class D1Store {
       this.db.prepare("INSERT INTO order_counts (ip, count, first) VALUES (?, 1, ?) ON CONFLICT(ip) DO UPDATE SET count = count + 1").bind(ip, now)
     ]);
     return (await this.db.prepare("SELECT count FROM order_counts WHERE ip = ?").bind(ip).first()).count;
+  }
+
+  /* ---------- notifications for the owner ---------- */
+
+  async pushes() {
+    const { results } = await this.db.prepare("SELECT * FROM push_devices").all();
+    return results.map(r => ({ endpoint: r.endpoint, keys: JSON.parse(r.keys) }));
+  }
+  async addPush({ endpoint, keys }) {
+    await this.db.prepare("INSERT OR REPLACE INTO push_devices (endpoint, keys) VALUES (?, ?)").bind(endpoint, JSON.stringify(keys)).run();
+  }
+  async dropPush(endpoint) {
+    await this.db.prepare("DELETE FROM push_devices WHERE endpoint = ?").bind(endpoint).run();
+  }
+  async setting(name) {
+    const row = await this.db.prepare("SELECT value FROM settings WHERE name = ?").bind(name).first();
+    return row ? row.value : null;
+  }
+  /** keeps the old value if there already is one */
+  async addSetting(name, value) {
+    await this.db.prepare("INSERT OR IGNORE INTO settings (name, value) VALUES (?, ?)").bind(name, value).run();
   }
 
   /* ---------- owner sign-ins ---------- */

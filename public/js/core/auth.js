@@ -5,7 +5,7 @@
    The sign-in is a pop-up (dialog): the "Sign in" button in the header opens it.
    NOTE: shoppers' accounts are kept in this browser (key bz:users). The owner's sign-in is checked
    by the shop server (cloud/src/api.js), so nobody else can change the shop.
-   (file 4 of 13; the load order is at the bottom of index.html)
+   (file 4 of 14; the load order is at the bottom of index.html)
    ================================================================== */
 
 /* ---------- Google sign-in setup ----------

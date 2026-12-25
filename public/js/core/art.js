@@ -2,7 +2,7 @@
    art.js - Shows the product picture: the photo the owner added on the Sell page.
    A product without a photo (only possible if one was put into the database by hand)
    gets a plain box drawing instead.
-   (file 5 of 13; the load order is at the bottom of index.html)
+   (file 5 of 14; the load order is at the bottom of index.html)
    ================================================================== */
 
 /* hex colour made darker (t < 0) or lighter (t > 0) */
