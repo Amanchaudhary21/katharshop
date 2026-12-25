@@ -97,6 +97,7 @@ katharshop/
 ├── deploy-cloud.bat         double-click: put the shop online for free (see "Put the shop online")
 ├── start.bat                double-click to open the store on your computer (runs start.mjs)
 ├── start.mjs                hands the files in public/ to your browser at http://localhost:8080
+├── vercel.json              tells Vercel to publish public/ as it is (nothing to build)
 ├── package.json             `npm test` (the store's and the online server's tests) and `npm start` (the same as start.bat)
 └── README.md
 ```
