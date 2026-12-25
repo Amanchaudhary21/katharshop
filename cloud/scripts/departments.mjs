@@ -12,7 +12,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 export const DATA_JS = fileURLToPath(new URL("../../public/js/core/data.js", import.meta.url));
 export const OUT_JS = fileURLToPath(new URL("../src/departments.js", import.meta.url));
 
-/** The ids in "const CATS = [ { id: "electronics", ... }, ... ];" (the same reading as backend/.../Departments.java) */
+/** The ids in "const CATS = [ { id: "electronics", ... }, ... ];" */
 export function readDepartments(dataJs) {
   const list = /const CATS = \[(.*?)\];/s.exec(dataJs);
   if (!list) throw new Error("No department list (const CATS = [...]) in public/js/core/data.js");

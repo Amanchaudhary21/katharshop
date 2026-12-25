@@ -47,24 +47,11 @@ so every push to `main` also updates the Store app (no new upload needed for nor
 **Easiest:** double-click `public/index.html`. It opens in your browser. No internet needed
 (with internet you also get the nicer Google fonts).
 
-**With the server** (needed for "Sign in with Google" and for saving products in MySQL):
-double-click `start.bat`. The store opens at <http://localhost:8080> by itself. Close the window to stop it.
+**With `start.bat`** (needed for "Sign in with Google"): double-click it. The store opens at
+<http://localhost:8080> by itself. Close the window to stop it. It needs [Node.js](https://nodejs.org) (the LTS version).
 
-You need [Java](https://adoptium.net) 25 or newer and MySQL
-(see [Adding and deleting products for everyone](#adding-and-deleting-products-for-everyone-java-server--mysql)).
-Maven (the Java build tool) is not needed: `backend/mvnw.cmd` downloads it, and the Java libraries,
-the first time (a few minutes, only once).
-
-### Which part is Java, which part is JavaScript
-
-- **The online server is JavaScript on Cloudflare** (`cloud/`, free): it keeps the products the owner adds
-  in an online database, so every shopper sees them, photos too. See
-  [Put the shop online](#put-the-shop-online-free-cloudflare). It is always on, your laptop can be off.
-- **The other server is Java** (`backend/`, with Spring Boot): it runs on your own computer, gives the store's
-  files to the browser, checks the owner's password, and saves products in MySQL.
-  Use it to work on the shop at home; the online server is for the live site.
-- **The store you click on is HTML, CSS and JavaScript** (`public/`), because a web browser can only run
-  JavaScript. It is also what GitHub Pages publishes as the live site, where there is no Java server.
+Everything is HTML, CSS and JavaScript: the store the browser shows (`public/`), and the small online server that keeps
+the products for every shopper (`cloud/`, see [Put the shop online](#put-the-shop-online-free-cloudflare)).
 
 ## Project structure
 
@@ -95,7 +82,7 @@ katharshop/
 ├── cloud/                   the ONLINE shop server: a free Cloudflare Worker with a D1 database
 │   ├── src/
 │   │   ├── worker.js        Cloudflare starts here: sends /api calls to api.js, and shows a small "it works" page
-│   │   ├── api.js           the shop API at /api (the same addresses as the Java server): owner sign-in, add and delete, photos
+│   │   ├── api.js           the shop API at /api: owner sign-in, add and delete, photos
 │   │   ├── d1-store.js      the D1 database (plain SQL): the tables and every query
 │   │   └── departments.js   the department list, copied from public/js/core/data.js (made by itself, don't edit)
 │   ├── scripts/
@@ -105,31 +92,12 @@ katharshop/
 │   ├── wrangler.jsonc       Cloudflare's settings: name, database, owner email, which site may call it
 │   ├── .dev.vars.example    for trying the server on your computer (npm run dev)
 │   └── package.json         wrangler (Cloudflare's tool) and the commands
-├── backend/                 the shop server on your own computer, in Java (Spring Boot + MySQL)
-│   ├── pom.xml              Maven's build file: Java version and libraries
-│   ├── mvnw.cmd             runs Maven (downloads it the first time)
-│   └── src/
-│       ├── main/java/com/katharshop/
-│       │   ├── KatharshopApplication.java starts the server
-│       │   ├── ShopApi.java    the shop API at /api: owner sign-in, add and delete products
-│       │   ├── ApiFilter.java  before every /api call: the live site may call it, no caching, 503 without MySQL
-│       │   ├── MySqlStore.java MySQL (plain SQL): the tables and every query
-│       │   ├── ShopStore.java  what a product store can do (MySqlStore; the tests use a pretend one)
-│       │   ├── Product.java    one product, as it is kept in MySQL
-│       │   ├── Departments.java reads the department list from public/js/core/data.js
-│       │   ├── Settings.java   the settings from .env (owner email and password, CORS_ORIGINS)
-│       │   ├── StartUp.java    at start: connect to MySQL, open the ngrok link and the browser
-│       │   ├── NgrokLink.java  the ngrok link for your phone and the live site
-│       │   ├── WebConfig.java  shows the files in public/ at http://localhost:8080
-│       │   └── Json.java       JSON text <-> Java
-│       ├── main/resources/application.properties   Spring Boot settings (port 8080, MySQL address)
-│       └── test/java/com/katharshop/                 the server's tests (see "Tests" below)
 ├── test/
 │   └── store.test.js        the store's JavaScript: prices, cart, search, pages (no browser needed)
 ├── deploy-cloud.bat         double-click: put the shop online for free (see "Put the shop online")
-├── .env.example             copy to .env: MySQL password and owner password (.env is not uploaded)
-├── start.bat                double-click to start the server and open the store
-├── package.json             only for `npm test` (the store's and the online server's JavaScript tests)
+├── start.bat                double-click to open the store on your computer (runs start.mjs)
+├── start.mjs                hands the files in public/ to your browser at http://localhost:8080
+├── package.json             `npm test` (the store's and the online server's tests) and `npm start` (the same as start.bat)
 └── README.md
 ```
 
@@ -138,20 +106,7 @@ Each file uses things made by the files above it.
 
 ## Tests
 
-**The Java server** (in a terminal, in the `backend` folder):
-
-```bash
-mvnw test
-```
-
-- `ShopApiTests.java` starts the real server with a pretend database in memory (`FakeStore.java`), so it
-  needs no MySQL. It checks the API's rules: owner sign-in, adding and deleting, bad input, the 15-minute
-  wait after 10 wrong passwords, and that the store's own pages are shown.
-- `MySqlTests.java` checks the server against your real MySQL, using its own `shopnest_test` database
-  (made and dropped by the test, never your real `shopnest`). When MySQL is not running, it is skipped.
-- `SmallPartsTests.java` checks the small parts: departments, price rounding, settings, the ngrok link.
-
-**The store's JavaScript and the online server** (needs [Node.js](https://nodejs.org) 20.12 or newer; nothing to install.
+The store and the online server (needs [Node.js](https://nodejs.org) 20.12 or newer; nothing to install.
 The SQL tests need Node 22.13 or newer and are skipped on an older one):
 
 ```bash
@@ -198,7 +153,7 @@ Products you add with "Sell an item" keep the words you typed.
 Every price is in Nepali rupees, in every language. Only the digits follow the language:
 रू १,९९९ in नेपाली and रू 1,999 in English.
 
-On the Sell page you type the price in rupees. It is saved in US dollars with 4 decimals (also in MySQL),
+On the Sell page you type the price in rupees. It is saved in US dollars with 4 decimals,
 so it comes back exactly as you typed it. Delivery is free on every order and there are no coupons, so the total is just the items.
 Orders placed before the shop used rupees only keep the currency they were paid in.
 
@@ -313,14 +268,14 @@ npx wrangler secret put OWNER_PASSWORD  # asks for the owner password
 then put the address in `data.js` as above. `https://your-server-address/api/health` in a browser shows
 `"ok":true` when the server works.
 
-**How it works.** `worker.js` receives every request; `api.js` answers the same addresses as the Java server
+**How it works.** `worker.js` receives every request; `api.js` answers the addresses the store calls
 (`/api/owner/login`, `/api/products/state`, `/api/products/added`, `POST /api/products`, `DELETE /api/products/{id}`)
 plus `/api/health` and `/api/products/{id}/photo`; `d1-store.js` keeps the data in three small tables (`products`,
 `owner_sessions`, `login_misses`; made by themselves). The product list carries each photo as a link and not as
 a long text, so the list stays small and fast. A photo is kept by the visitor's browser for a year.
 The owner's sign-in lasts 30 days (only a hash of it is stored), and after 10 wrong passwords from one address
 that address waits 15 minutes. Only the owner's email (`OWNER_EMAILS` in `wrangler.jsonc`) can add and delete,
-and only the live site (`CORS_ORIGINS`) may call the server from a browser.
+and only the live site and `start.bat` on your computer (`CORS_ORIGINS`) may call the server from a browser.
 
 **The free plan** (Cloudflare's numbers in November 2026; they can change): the Worker may answer 100,000 requests a day;
 D1 may read 5 million rows and write 100,000 rows a day and keep 5 GB. Every open store page asks for changes twice a minute,
@@ -336,72 +291,3 @@ npx wrangler d1 time-travel info katharshop      # D1 keeps 7 days of history: y
 
 **Trying it on your own computer** (no Cloudflare account needed): in `cloud`, copy `.dev.vars.example` to `.dev.vars`,
 then `npm run dev` starts the server at <http://localhost:8787> with a throw-away local database.
-
-## Adding and deleting products for everyone (Java server + MySQL)
-
-> The live site needs the **online server** above (free, always on). This Java server runs on your own computer:
-> it is for working on the shop at home, or if you prefer MySQL. The store works with either one.
-
-The store in the browser talks to the Java server in `backend/` on your computer (**Spring Boot**).
-Products are kept in **MySQL** (with plain SQL in `MySqlStore.java`).
-
-The owner (admin) is amanecdy@gmail.com; anyone who signs in with another Google account is a shopper.
-The owner adds and deletes products; shoppers only shop. Everyone, the owner too, can buy: the cart,
-checkout and Orders work the same for both.
-
-- When the owner **adds** a product on the Sell page, it is saved in the MySQL `products` table
-  (with its photo and the date and time it was added, column `created`).
-- When the owner **deletes** a product, its row is removed from the database.
-
-The shop starts empty: there are no sample products. Every product is one the owner added.
-Every shopper's store shows a change within 30 seconds (straight away on their next visit).
-A deleted product is gone for good.
-
-1. Copy `.env.example` to `.env` (it is not uploaded to GitHub) and fill in your MySQL password
-   and an owner password:
-
-   ```properties
-   DB_USER=root
-   DB_PASSWORD=your-mysql-password
-   OWNER_PASSWORD=choose-a-long-password
-   ```
-
-2. Start MySQL, then `start.bat`. The `shopnest` database and its two tables
-   (`products` and `owner_sessions`) are made on the first start. Everything runs at <http://localhost:8080>.
-   The window says `Connected to MySQL` (or what went wrong).
-3. Sign in to the store as the owner, open **Sell an item**, and enter the owner password under
-   **Shop server** to connect. Now **Save item to the shop** adds a product for every shopper,
-   and **Delete item** removes one for every shopper.
-
-The database kept the shop's first name, `shopnest` (DB_NAME in `.env`), so nothing had to move when the shop
-became Katharshop. To look at the data: `SELECT id, title, price, created FROM shopnest.products;` in MySQL Workbench or the
-MySQL command line. `created` is in UTC (Japan time minus 9 hours).
-
-## The same products on your phone and every other device (ngrok link)
-
-Your laptop is the server: the products live in its MySQL database. A free **ngrok** link gives the
-laptop a fixed `https://….ngrok-free.app` address on the internet, and the live site (GitHub Pages)
-gets its products from there. So the laptop, your phone and every shopper see the same products.
-
-1. Make a free account at <https://ngrok.com>. In the ngrok dashboard copy **Your Authtoken**, and under
-   **Domains** your free domain (like `something.ngrok-free.app`).
-2. Install the ngrok program once. In a terminal: `winget install ngrok.ngrok`
-3. Put both in `.env` (never in GitHub):
-
-   ```properties
-   NGROK_AUTHTOKEN=your-authtoken
-   NGROK_DOMAIN=something.ngrok-free.app
-   ```
-
-4. Run `start.bat`. The Java server starts ngrok for you, and the window says
-   `Other devices reach this shop server at https://something.ngrok-free.app`.
-5. Put that address in `public/js/core/data.js` at `const SHOP_SERVER = "";` and push to GitHub.
-6. On the phone, open the live site as usual. To add or delete products there, open **Sell an item** and
-   connect with the owner password once (set `OWNER_PASSWORD` in `.env`, so it stays the same).
-
-While the laptop is off, the live site shows the products it saw last, and adding or deleting waits until
-the laptop runs `start.bat` again. The store only checks for changes while it is on screen, because the
-free ngrok plan has a monthly limit. After 10 wrong owner passwords, sign-in from that address waits 15 minutes.
-
-Tables made by older versions (`product`, `product_color`, ... from the first Java backend, and `shop_meta`)
-are no longer used. You can drop them if you like.

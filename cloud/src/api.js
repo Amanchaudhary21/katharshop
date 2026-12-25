@@ -1,8 +1,7 @@
 /* ==================================================================
    api.js - The shop's API for the online server (Cloudflare Worker + D1 database).
 
-   It answers the same addresses as the Java server (backend/.../ShopApi.java), so the store's
-   JavaScript (public/js) works with either one without any change:
+   The store's JavaScript (public/js) calls these addresses:
 
      GET    /api/health            {ok, products, ownerReady}  is the server up? (the Sell page shows it)
      POST   /api/owner/login       owner email + owner password -> {token}  (the "Connect" box on the Sell page)
@@ -14,8 +13,7 @@
 
    Every answer is JSON. A problem is answered like {"error": "Enter a price above 0."}.
 
-   The photos: the Java server sends each photo inside the product (a long data: text). Here a product
-   carries only the link "/api/products/1001/photo?v=...". That keeps the list small, so it is fast
+   The photos: a product does not carry the photo itself (a long data: text), only the link "/api/products/1001/photo?v=...". That keeps the list small, so it is fast
    and fits in the free plan (and in the browser's storage). The store's JavaScript puts the server's
    address in front of the link (fromServer in public/js/core/core.js).
 
@@ -145,8 +143,7 @@ export async function handleApi(request, env, store, clock = Date.now) {
     cors["Vary"] = "Origin";
     if (request.method === "OPTIONS") { // the browser asks first whether it may call the API
       cors["Access-Control-Allow-Methods"] = "GET, POST, DELETE";
-      // ngrok-skip-browser-warning: the store's JavaScript sends it to every server (the free ngrok link needs it)
-      cors["Access-Control-Allow-Headers"] = "Content-Type, Authorization, ngrok-skip-browser-warning";
+      cors["Access-Control-Allow-Headers"] = "Content-Type, Authorization";
       cors["Access-Control-Max-Age"] = "7200";
     }
   }

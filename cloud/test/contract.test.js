@@ -45,8 +45,8 @@ test("the store only calls addresses the server has", async () => {
 
 test("the store sends headers the server allows in the browser's check (CORS)", async () => {
   const api = core.slice(core.indexOf("async function api("), core.indexOf("/* A product the owner added"));
-  const sent = new Set(["content-type", "authorization", "ngrok-skip-browser-warning"].filter(h => new RegExp(h.replace(/-/g, "[-]"), "i").test(api)));
-  assert.equal(sent.size, 3, "api() in core.js should send Content-Type, Authorization and ngrok-skip-browser-warning");
+  const sent = new Set(["content-type", "authorization"].filter(h => new RegExp(h, "i").test(api)));
+  assert.equal(sent.size, 2, "api() in core.js should send Content-Type and Authorization");
   const res = await handleApi(new Request("https://shop.test/api/products", { method: "OPTIONS", headers: { Origin: "https://amanchaudhary21.github.io" } }), {}, new MemoryStore());
   const allowed = res.headers.get("Access-Control-Allow-Headers").toLowerCase().split(",").map(s => s.trim());
   for (const h of sent) assert.ok(allowed.includes(h), `${h} is sent by the store but not allowed by the server`);

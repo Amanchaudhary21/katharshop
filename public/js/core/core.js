@@ -135,16 +135,15 @@ function toast(msg, link) {
    The owner's token comes from "Connect" on the Sell page and lets them delete for everyone. */
 const ownerToken = () => { try { return localStorage.getItem("bz:ownerToken") || ""; } catch (e) { return ""; } };
 async function api(path, opts = {}) {
-  // ngrok-skip-browser-warning: the free ngrok link otherwise answers with a "you are about to visit" page
-  const headers = { "Content-Type": "application/json", "ngrok-skip-browser-warning": "1" }, t = ownerToken();
+  const headers = { "Content-Type": "application/json" }, t = ownerToken();
   if (t) headers.Authorization = "Bearer " + t;
-  const signal = AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined; // laptop off or slow: give up after 20 s
+  const signal = AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined; // no answer: give up after 20 s
   const res = await fetch(API_URL + "/api" + path, { ...opts, headers, signal });
   if (!res.ok) throw Object.assign(new Error("Server error " + res.status), { status: res.status });
   return res.json();
 }
-/* A product the owner added, as the server sends it (toJson in cloud/src/api.js and in backend/.../ShopApi.java).
-   The photo is a data: text (Java server) or a link on the server like "/api/products/1001/photo?v=..." (online server). */
+/* A product the owner added, as the server sends it (toJson in cloud/src/api.js).
+   The photo is a link on the server, like "/api/products/1001/photo?v=...". */
 const photoSrc = photo => (photo && photo.startsWith("/") ? API_URL + photo : photo);
 const fromServer = j => inShopCurrency(Object.assign(
   mk(j.id, j.cat, j.art || "box", j.title, j.price, j.was, j.rating, j.n, j.stock, j.colors, j.bullets, j.specs, j.kw, j.age),

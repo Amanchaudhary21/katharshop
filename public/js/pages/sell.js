@@ -110,12 +110,7 @@ function saveNote() {
 async function checkShopServer() {
   let say, bad = false;
   try {
-    let h;
-    try { h = await api("/health"); }
-    catch (e) { // the Java server has no /health: its list of products says it is up, too
-      if (e.status !== 404) throw e;
-      h = { products: ((await api("/products/state")).added || []).length };
-    }
+    const h = await api("/health");
     say = h.ownerReady === false ? (bad = true, t("The shop server has no owner password yet. Set OWNER_PASSWORD (see README.md).")) : t("The shop server is working. Items online: {n}.", { n: num(h.products) });
   } catch (e) {
     bad = true;

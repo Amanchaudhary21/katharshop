@@ -1,6 +1,6 @@
 /* store.test.js - Unit tests for the store's own JavaScript (public/js).  Run:  npm test
    The browser files are loaded in the order index.html lists them, into a pretend browser
-   (node:vm with a fake page and localStorage). No browser, server, MySQL or internet needed.
+   (node:vm with a fake page and localStorage). No browser, server or internet needed.
    main.js is left out: it starts the page (menus, buttons, events) as soon as it loads. */
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
@@ -23,8 +23,9 @@ const fakeEl = () => ({
 });
 
 /* Opens the store as a signed-in shopper (guest: true = nobody signed in). saved = what is already in localStorage.
-   server: true = opened from the shop server (http://localhost:8080), false = index.html double-clicked.
+   server: true = opened with start.bat (http://localhost:8080) and a shop server at LOCAL_SERVER, false = index.html double-clicked.
    github: opened on the live site (GitHub Pages); its value is the shop server's address in SHOP_SERVER ("" = none yet). */
+const LOCAL_SERVER = "https://shop.test";
 function openStore({ lang = "en", email = "shopper@example.com", server = true, saved = {}, github, guest = false } = {}) {
   const user = { id: "u1", first: "Asha", last: "Rai", email, google: "g-1", created: "2026-11-01T09:00:00.000Z", logins: [{ at: "2026-11-09T09:00:00.000Z", via: "Google" }] };
   const data = new Map(Object.entries({ "bz:lang": lang, ...(guest ? {} : { "bz:users": [user], "bz:session": { id: user.id } }), ...saved })
@@ -47,11 +48,12 @@ function openStore({ lang = "en", email = "shopper@example.com", server = true, 
     fetch: async () => { throw new Error("no internet in unit tests"); }
   });
   ctx.window = ctx;
+  const shopServer = github !== undefined ? github : LOCAL_SERVER;
   for (const f of SCRIPTS) {
     let code = fs.readFileSync(path.join(PUBLIC, f), "utf8");
-    if (github && f === "js/core/data.js") { // the owner has put the online server's address in data.js
+    if (shopServer && f === "js/core/data.js") { // the owner has put the online server's address in data.js
       assert.ok(code.includes('const SHOP_SERVER = "";'), "data.js: SHOP_SERVER line not found");
-      code = code.replace('const SHOP_SERVER = "";', `const SHOP_SERVER = ${JSON.stringify(github)};`);
+      code = code.replace('const SHOP_SERVER = "";', `const SHOP_SERVER = ${JSON.stringify(shopServer)};`);
     }
     vm.runInContext(code, ctx, { filename: f });
   }
@@ -251,9 +253,9 @@ test("the online server sends a photo as a link: the store puts the server's add
   const p = plain(live.run("fromServer")(online(1001)));
   assert.equal(p.photo, WORKER + "/api/products/1001/photo?v=1794706702484");
   assert.match(live.run("art")(p), /<img src="https:\/\/katharshop-api\.aman\.workers\.dev\/api\/products\/1001\/photo\?v=1794706702484"/);
-  // opened from the Java server itself: that server's own address
-  assert.equal(plain(openStore().run("fromServer")(online(1001))).photo, "http://localhost:8080/api/products/1001/photo?v=1794706702484");
-  // the Java server sends the picture itself (a data: text), and that stays as it is
+  // opened with start.bat: the same shop server
+  assert.equal(plain(openStore().run("fromServer")(online(1001))).photo, LOCAL_SERVER + "/api/products/1001/photo?v=1794706702484");
+  // a picture that is a data: text stays as it is
   assert.equal(plain(live.run("fromServer")(online(1002, { photo: PHOTO }))).photo, PHOTO);
 });
 
@@ -282,7 +284,7 @@ test("with a server but not connected, the Sell page asks for the owner password
   assert.match(html, /id="ownerForm"/);
   assert.match(html, /id="saveLive"/);
   assert.doesNotMatch(html, /class="note save-note ok"/);
-  assert.doesNotMatch(html, /MySQL|start\.bat/, "no talk of the Java server when the shop is online");
+  assert.doesNotMatch(html, /MySQL|start\.bat/, "nothing about an old server when the shop is online");
 });
 
 test("connected: the Sell page says the items are saved online, and where", () => {
@@ -317,11 +319,6 @@ test("the Sell page asks the server how it is, and says it", async () => {
   const down = await check('throw new Error("offline");');
   assert.equal(down.say, "Can't reach the shop server. Check the internet, then try again.");
   assert.deepEqual(down.classes, ["bad"]);
-  // the Java server has no /health: the list of products answers instead
-  const java = await check("if (url.endsWith('/health')) return { ok: false, status: 404, json: async () => ({ error: 'Not found' }) }; return { ok: true, json: async () => ({ added: [1001, 1002] }) };");
-  assert.equal(java.say, "The shop server is working. Items online: 2.");
-  assert.deepEqual(java.classes, ["ok"]);
-  assert.deepEqual(java.asked, [WORKER + "/api/health", WORKER + "/api/products/state"]);
   const broken = await check("return { ok: false, status: 500, json: async () => ({}) };");
   assert.equal(broken.say, "The shop server could not do that (error 500).");
   assert.deepEqual(broken.classes, ["bad"]);

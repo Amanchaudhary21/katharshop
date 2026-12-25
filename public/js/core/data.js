@@ -55,18 +55,12 @@ const mk = (id, cat, art, title, price, was, rating, n, stock, colors, bullets, 
 const P = [];
 /* The shop server keeps the products in a database, so what the owner adds or deletes (photos too) is the same
    on every device. WITHOUT a server the added items are saved only in the owner's own browser, and no other
-   shopper ever sees them. There are two kinds of server:
-   - The online server (the cloud folder: a free Cloudflare Worker with a D1 database). Always on, free, nothing
-     to keep running. Put its address here, like "https://katharshop-api.your-name.workers.dev"
-     (deploy-cloud.bat does this for you; see README.md, "Put the shop online").
-   - The Java server (the backend folder: Spring Boot + MySQL on your laptop, shared with the ngrok link).
-     When the laptop is off, the store shows the products it saw last.
-   Which one the store uses:
-   - Opened on the live site (GitHub Pages): SHOP_SERVER. Empty = no server.
-   - Opened from the Java server itself (http://localhost:8080 or its ngrok link): that server. */
+   shopper ever sees them.
+   The server is the cloud folder: a free Cloudflare Worker with a D1 database, always on, nothing to keep running.
+   Its address goes here, like "https://katharshop-api.your-name.workers.dev" (deploy-cloud.bat does this for you;
+   see README.md, "Put the shop online"). Empty = no server. */
 const SHOP_SERVER = "";
-const API_URL = !location.protocol.startsWith("http") ? ""
-  : location.hostname.endsWith("github.io") ? SHOP_SERVER : location.origin;
+const API_URL = location.protocol.startsWith("http") ? SHOP_SERVER : ""; // a double-clicked index.html can't use the server
 /* The products the owner added. With a server: the last list it sent (bz:srvAdded), checked again
    as soon as the page loads (main.js). Without one: this browser only (bz:mine).
    usd / usdWas = the saved US-dollar prices; price / was = the same in the shopper's currency. */

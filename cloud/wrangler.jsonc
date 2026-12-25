@@ -19,8 +19,8 @@
   "vars": {
     // Only this Gmail may add and delete products (more: "a@gmail.com,b@gmail.com")
     "OWNER_EMAILS": "amanecdy@gmail.com",
-    // The web address of the store that may call this server (GitHub Pages)
-    "CORS_ORIGINS": "https://amanchaudhary21.github.io"
+    // The web addresses of the store that may call this server: the live site, and start.bat on your computer
+    "CORS_ORIGINS": "https://amanchaudhary21.github.io,http://localhost:8080"
   },
 
   "observability": { "enabled": true }

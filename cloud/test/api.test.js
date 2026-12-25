@@ -88,7 +88,7 @@ for (const [name, makeStore] of stores) {
           assert.deepEqual(r.data, { error: "Wrong owner email or password." });
         }
         const notJson = await call("POST", "/api/owner/login", { raw: "{not json" });
-        assert.equal(notJson.status, 400, "the same as the Java server");
+        assert.equal(notJson.status, 400);
         assert.deepEqual(notJson.data, { error: "Bad JSON." });
       });
 
@@ -355,7 +355,7 @@ for (const [name, makeStore] of stores) {
         assert.equal(r.headers.get("Access-Control-Allow-Origin"), ORIGIN);
         assert.equal(r.headers.get("Access-Control-Allow-Methods"), "GET, POST, DELETE");
         const allowed = r.headers.get("Access-Control-Allow-Headers").split(",").map(s => s.trim().toLowerCase());
-        for (const h of ["content-type", "authorization", "ngrok-skip-browser-warning"]) assert.ok(allowed.includes(h), h);
+        for (const h of ["content-type", "authorization"]) assert.ok(allowed.includes(h), h);
         const stranger = await call("OPTIONS", "/api/products", { origin: "https://evil.example" });
         assert.equal(stranger.status, 204);
         assert.equal(stranger.headers.get("Access-Control-Allow-Origin"), null);
