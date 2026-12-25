@@ -79,6 +79,7 @@ katharshop/
 │       │   ├── sell.js      the owner's pages: "Sell an item" (add, change, delete) and "Customer orders"
 │       │   └── account.js   the header's Sign in button, the account menu (avatar) and "Your profile" page
 │       └── main.js          starts the store: menus, search box, theme button, clicks
+├── design/                  the logo as drawings (SVG); public/img/app/ has the pictures made from them
 ├── .github/workflows/
 │   └── deploy.yml           publishes public/ to GitHub Pages on every push
 ├── cloud/                   the ONLINE shop server: a free Cloudflare Worker with a D1 database

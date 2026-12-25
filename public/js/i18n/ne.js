@@ -260,6 +260,8 @@ I18N.ne = {
   "{n} left": "{n} वटा बाँकी",
   "Sold out": "सकियो",
   "I can't solve this one. Go to WhatsApp and send us the message; your question is already written there.": "यो म सुल्झाउन सकिनँ। WhatsApp मा गएर मेसेज पठाउनुहोस्, तपाईंको प्रश्न त्यहाँ पहिल्यै लेखिएको हुन्छ।",
+  "Kathar village: the Rapti river, a rhino, the forest, a watchtower, an ox cart and a Tharu house": "कठार गाउँ: राप्ती नदी, गैंडा, जंगल, मचान, गोरुगाडा र थारू घर",
+  "Our name comes from Kathar in Khairahani-10, Chitwan, Nepal: a village beside Chitwan National Park, with the Rapti river, rhinos, forest, rice fields and Tharu culture.": "हाम्रो नाम चितवनको खैरहनी-१०, कठारबाट आएको हो। चितवन राष्ट्रिय निकुञ्ज छेउको यो गाउँमा राप्ती नदी, गैंडा, जंगल, धानखेत र थारू संस्कृति छ।",
   "Notifications": "सूचना",
   "Phone": "फोन",
   "Notifications: {n} new": "सूचना: {n} नयाँ",

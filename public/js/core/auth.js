@@ -91,7 +91,7 @@ function adoptGuestState(userId) {
 }
 
 /* ---------- The sign-in pop-up ---------- */
-const LOGO = `<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M5 15L8 5h24l3 10z" fill="currentColor"/><path d="M12.5 5L11.5 15M20 5v10M27.5 5l1 10" stroke="var(--g-logo-gap)" stroke-width="3"/><path d="M5 15q3.75 5 7.5 0 3.75 5 7.5 0 3.75 5 7.5 0 3.75 5 7.5 0z" fill="var(--accent)"/><path d="M9 21v13h22V21" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/><rect x="16" y="26" width="8" height="8" fill="currentColor"/></svg>`;
+const LOGO = `<svg viewBox="0 0 268 102" aria-hidden="true"><use href="#i-kathar"/></svg>`; // the word कठार (index.html)
 /* the shop's name as separate letters, so the style sheet can drop them in one by one and send a small wave along the word */
 const WORD = `<span class="g-word" role="img" aria-label="katharshop">${[..."katharshop"].map((ch, i) => `<span style="--i:${i}" aria-hidden="true">${ch}</span>`).join("")}</span>`;
 
