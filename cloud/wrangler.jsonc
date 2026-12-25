@@ -22,7 +22,7 @@
     // The shop's Google sign-in: the same as GOOGLE_CLIENT_ID in public/js/core/auth.js (it is not a secret)
     "GOOGLE_CLIENT_ID": "1014530565910-58qe3k87k41h70bpdu61qc2tckepdths.apps.googleusercontent.com",
     // The web addresses of the store that may call this server: the live site, and start.bat on your computer
-    "CORS_ORIGINS": "https://amanchaudhary21.github.io,http://localhost:8080"
+    "CORS_ORIGINS": "https://amanchaudhary21.github.io,https://katharshop.vercel.app,http://localhost:8080"
   },
 
   "observability": { "enabled": true }

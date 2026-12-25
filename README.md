@@ -8,6 +8,8 @@ the stock goes down by itself with every order, and payment is agreed with the c
 
 **https://amanchaudhary21.github.io/katharshop/**
 
+The same shop on Vercel: **https://katharshop.vercel.app/** (Vercel also publishes every push to `main`).
+
 Every push to the `main` branch publishes the `public/` folder again
 (see `.github/workflows/deploy.yml`). It takes about a minute.
 
@@ -212,7 +214,7 @@ top-right corner of the store to sign out.
 2. Go to <https://console.cloud.google.com>, make a project, then open **APIs & Services → Credentials**.
 3. Click **Create credentials → OAuth client ID**, type **Web application**.
    Under **Authorized JavaScript origins** add `http://localhost`, `http://localhost:8080`
-   and, for the live site, `https://amanchaudhary21.github.io`.
+   and, for the live sites, `https://amanchaudhary21.github.io` and `https://katharshop.vercel.app`.
 4. Copy the Client ID (it ends with `.apps.googleusercontent.com`).
 5. Open `public/js/core/auth.js`, find `const GOOGLE_CLIENT_ID = "";` and paste it between the quotes.
 6. Save and reload. Press **Sign in** in the top bar: the Google button shows in the pop-up.
@@ -276,7 +278,7 @@ a long text, so the list stays small and fast. A photo is kept by the visitor's 
 **Who may do what.** There is no password: the owner signs in with Google, the server checks Google's signature on
 that sign-in and that the email is the owner's (`OWNER_EMAILS` in `wrangler.jsonc`), and gives a key for 30 days
 (only a hash of it is stored). Only with that key can anybody change products or see the orders. Shoppers can only place
-orders, at most 20 an hour from one internet address. Only the live site and `start.bat` on your computer (`CORS_ORIGINS`)
+orders, at most 20 an hour from one internet address. Only the live sites and `start.bat` on your computer (`CORS_ORIGINS`)
 may call the server from a browser.
 
 **The free plan** (Cloudflare's numbers in November 2026; they can change): the Worker may answer 100,000 requests a day;
